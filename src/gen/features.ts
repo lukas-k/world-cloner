@@ -1,0 +1,411 @@
+// Turns raw OpenStreetMap elements into drawable features in grid space.
+import type { Bbox } from '../lib/geo';
+import { hash2 } from './raster';
+
+/** What covers the ground in one column. */
+export const S = {
+  DEFAULT: 0,
+  GRASS: 1,
+  MEADOW: 2,
+  PARK: 3,
+  FOREST: 4,
+  SCRUB: 5,
+  FARMLAND: 6,
+  ORCHARD: 7,
+  SAND: 8,
+  ROCK: 9,
+  GRAVEL: 10,
+  SNOW: 11,
+  WETLAND: 12,
+  WATER: 13,
+  SEA: 14,
+  URBAN: 15,
+  ROAD: 16,
+  PAVING: 17,
+  PATH: 18,
+  TRACK: 19,
+  RAIL: 20,
+  PITCH: 21,
+  PIER: 22,
+  BUILDING: 23,
+} as const;
+
+export const LEAF = { ANY: 0, NEEDLE: 1, BROAD: 2, MIXED: 3 } as const;
+/** Variant bit on WATER cells: the water is a river or stream, not a lake. */
+export const WATER_FLOWING = 1;
+
+export interface OsmElement {
+  type: 'node' | 'way' | 'relation';
+  id: number;
+  tags?: Record<string, string>;
+  lat?: number;
+  lon?: number;
+  geometry?: ({ lat: number; lon: number } | null)[];
+  members?: { type: string; role: string; geometry?: ({ lat: number; lon: number } | null)[] }[];
+}
+
+export interface AreaFeature {
+  cls: number;
+  variant: number;
+  prio: number;
+  size: number;
+  rings: Float32Array[];
+}
+
+export interface LineFeature {
+  cls: number;
+  /** Width in blocks. */
+  width: number;
+  pts: Float32Array;
+  bridge: boolean;
+  variant: number;
+}
+
+export type BuildingKind = 'house' | 'apartments' | 'commercial' | 'industrial' | 'civic' | 'small' | 'roof' | 'generic';
+
+export interface BuildingFeature {
+  id: number;
+  rings: Float32Array[];
+  kind: BuildingKind;
+  heightM: number;
+  /** From roof:shape; undefined when untagged. */
+  flatRoof: boolean | undefined;
+}
+
+export interface Features {
+  areas: AreaFeature[];
+  lines: LineFeature[];
+  waterLines: LineFeature[];
+  bridges: LineFeature[];
+  buildings: BuildingFeature[];
+  trees: { x: number; z: number; leaf: number }[];
+  treeRows: Float32Array[];
+  coast: Float32Array[];
+  roadMeters: number;
+}
+
+export interface Grid {
+  bbox: Bbox;
+  w: number;
+  h: number;
+  scale: number;
+}
+
+const ROAD_WIDTH_M: Record<string, number> = {
+  motorway: 13,
+  trunk: 11,
+  primary: 10,
+  secondary: 9,
+  tertiary: 8,
+  unclassified: 6,
+  residential: 6,
+  living_street: 5,
+  road: 6,
+  motorway_link: 7,
+  trunk_link: 7,
+  primary_link: 7,
+  secondary_link: 6,
+  tertiary_link: 6,
+  service: 4,
+  busway: 4,
+  raceway: 8,
+  pedestrian: 5,
+  footway: 2,
+  cycleway: 2,
+  steps: 2,
+  path: 1.5,
+  bridleway: 2,
+  track: 3,
+};
+const FOOT_ROADS = new Set(['pedestrian', 'footway', 'cycleway', 'steps']);
+const TRAIL_ROADS = new Set(['path', 'bridleway']);
+const UNPAVED = new Set(['unpaved', 'ground', 'dirt', 'earth', 'grass', 'gravel', 'fine_gravel', 'compacted', 'sand', 'mud', 'woodchips']);
+
+const HOUSE = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'cabin', 'farm', 'residential', 'static_caravan']);
+const APARTMENTS = new Set(['apartments', 'dormitory', 'hotel']);
+const COMMERCIAL = new Set(['commercial', 'office', 'retail', 'supermarket']);
+const INDUSTRIAL = new Set(['industrial', 'warehouse', 'manufacture', 'hangar', 'barn', 'farm_auxiliary']);
+const CIVIC = new Set(['church', 'cathedral', 'chapel', 'mosque', 'temple', 'synagogue', 'school', 'university', 'college', 'hospital', 'public', 'civic', 'government', 'train_station', 'kindergarten', 'stadium']);
+const SMALL = new Set(['garage', 'garages', 'shed', 'hut', 'kiosk', 'carport', 'greenhouse', 'service', 'toilets', 'bunker']);
+
+function leafOf(tags: Record<string, string>): number {
+  const t = tags.leaf_type;
+  if (t === 'needleleaved') return LEAF.NEEDLE;
+  if (t === 'broadleaved') return LEAF.BROAD;
+  if (t === 'mixed') return LEAF.MIXED;
+  return LEAF.ANY;
+}
+
+function classifyArea(tags: Record<string, string>, id: number, scale: number): { cls: number; variant: number; prio: number } | null {
+  const v = hash2(id & 0xffff, id >>> 16, 7) & 0xff;
+  const natural = tags.natural;
+  if (natural) {
+    if (natural === 'water') {
+      const flowing = tags.water === 'river' || tags.water === 'stream' || tags.water === 'canal';
+      return { cls: S.WATER, variant: flowing ? WATER_FLOWING : 0, prio: 40 };
+    }
+    if (natural === 'wood') return { cls: S.FOREST, variant: leafOf(tags), prio: 20 };
+    if (natural === 'scrub' || natural === 'heath') return { cls: S.SCRUB, variant: v, prio: 20 };
+    if (natural === 'grassland' || natural === 'fell' || natural === 'tundra') return { cls: S.MEADOW, variant: v, prio: 20 };
+    if (natural === 'wetland') return { cls: S.WETLAND, variant: v, prio: 20 };
+    if (natural === 'beach' || natural === 'sand' || natural === 'dune') return { cls: S.SAND, variant: v, prio: 25 };
+    if (natural === 'bare_rock') return { cls: S.ROCK, variant: v, prio: 20 };
+    if (natural === 'scree' || natural === 'shingle') return { cls: S.GRAVEL, variant: v, prio: 20 };
+    if (natural === 'glacier') return { cls: S.SNOW, variant: v, prio: 20 };
+  }
+  const landuse = tags.landuse;
+  if (landuse) {
+    switch (landuse) {
+      case 'forest':
+        return { cls: S.FOREST, variant: leafOf(tags), prio: 20 };
+      case 'farmland':
+      case 'farm':
+        return { cls: S.FARMLAND, variant: v, prio: 10 };
+      case 'meadow':
+        return { cls: S.MEADOW, variant: v, prio: 10 };
+      case 'grass':
+      case 'village_green':
+      case 'recreation_ground':
+      case 'cemetery':
+      case 'greenfield':
+        return { cls: S.GRASS, variant: v, prio: 10 };
+      case 'orchard':
+      case 'vineyard':
+      case 'plant_nursery':
+      case 'allotments':
+        return { cls: S.ORCHARD, variant: v, prio: 10 };
+      case 'quarry':
+        return { cls: S.ROCK, variant: v, prio: 10 };
+      case 'industrial':
+      case 'railway':
+      case 'construction':
+      case 'brownfield':
+      case 'landfill':
+      case 'farmyard':
+        return scale >= 5 ? { cls: S.URBAN, variant: v, prio: 10 } : { cls: S.GRAVEL, variant: v, prio: 10 };
+      case 'residential':
+      case 'commercial':
+      case 'retail':
+        return scale >= 5 ? { cls: S.URBAN, variant: v, prio: 10 } : null;
+      case 'basin':
+      case 'reservoir':
+        return { cls: S.WATER, variant: 0, prio: 40 };
+    }
+  }
+  const leisure = tags.leisure;
+  if (leisure) {
+    if (leisure === 'park' || leisure === 'garden' || leisure === 'dog_park' || leisure === 'common') return { cls: S.PARK, variant: v, prio: 15 };
+    if (leisure === 'golf_course') return { cls: S.GRASS, variant: v, prio: 15 };
+    if (leisure === 'pitch') return { cls: S.PITCH, variant: v, prio: 25 };
+    if (leisure === 'playground') return { cls: S.SAND, variant: v, prio: 25 };
+    if (leisure === 'swimming_pool') return { cls: S.WATER, variant: 0, prio: 40 };
+  }
+  if (tags.waterway === 'riverbank' || tags.waterway === 'dock') return { cls: S.WATER, variant: WATER_FLOWING, prio: 40 };
+  if (tags.amenity === 'parking' && tags.parking !== 'underground' && tags.parking !== 'multi-storey') return { cls: S.ROAD, variant: 0, prio: 30 };
+  if (tags.aeroway === 'apron') return { cls: S.ROAD, variant: 0, prio: 30 };
+  if (tags.highway && (tags.area === 'yes' || tags.highway === 'pedestrian') && ROAD_WIDTH_M[tags.highway] !== undefined) {
+    return { cls: FOOT_ROADS.has(tags.highway) ? S.PAVING : S.ROAD, variant: 0, prio: 30 };
+  }
+  if (tags.man_made === 'pier') return { cls: S.PIER, variant: 0, prio: 45 };
+  return null;
+}
+
+function buildingKind(value: string): BuildingKind {
+  if (HOUSE.has(value)) return 'house';
+  if (APARTMENTS.has(value)) return 'apartments';
+  if (COMMERCIAL.has(value)) return 'commercial';
+  if (INDUSTRIAL.has(value)) return 'industrial';
+  if (CIVIC.has(value)) return 'civic';
+  if (SMALL.has(value)) return 'small';
+  if (value === 'roof') return 'roof';
+  return 'generic';
+}
+
+const DEFAULT_HEIGHT_M: Record<BuildingKind, number> = {
+  house: 7,
+  apartments: 14,
+  commercial: 12,
+  industrial: 9,
+  civic: 12,
+  small: 3,
+  roof: 4,
+  generic: 8,
+};
+
+function buildingHeight(tags: Record<string, string>, kind: BuildingKind, id: number): number {
+  const explicit = parseFloat(tags.height ?? '');
+  if (explicit > 0 && explicit < 1000) return explicit;
+  const levels = parseFloat(tags['building:levels'] ?? '');
+  if (levels > 0 && levels < 200) return levels * 3 + (kind === 'house' ? 0 : 1);
+  if (tags.building === 'church' || tags.building === 'cathedral') return 18;
+  // A little variety so untagged streets are not one flat slab.
+  const jitter = kind === 'small' || kind === 'roof' ? 0 : (hash2(id & 0xffff, id >>> 16, 3) % 3) - 1;
+  return DEFAULT_HEIGHT_M[kind] + jitter * 1.5;
+}
+
+function isSkipped(tags: Record<string, string>): boolean {
+  if (tags.tunnel && tags.tunnel !== 'no') return true;
+  if (tags.covered === 'yes' || tags.indoor === 'yes') return true;
+  const layer = parseInt(tags.layer ?? '0', 10);
+  if (layer < 0) return true;
+  if (tags.location === 'underground') return true;
+  return false;
+}
+
+export function parseOsm(elements: OsmElement[], grid: Grid): Features {
+  const { bbox, w, h, scale } = grid;
+  const kx = w / (bbox.east - bbox.west);
+  const kz = h / (bbox.north - bbox.south);
+  const project = (geom: ({ lat: number; lon: number } | null)[] | undefined): Float32Array | null => {
+    if (!geom || geom.length < 2) return null;
+    const out = new Float32Array(geom.length * 2);
+    let n = 0;
+    for (const p of geom) {
+      if (!p) continue;
+      out[n++] = (p.lon - bbox.west) * kx;
+      out[n++] = (bbox.north - p.lat) * kz;
+    }
+    return n === out.length ? out : out.slice(0, n);
+  };
+  const ringSize = (rings: Float32Array[]) => {
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    for (const r of rings) {
+      for (let i = 0; i < r.length; i += 2) {
+        if (r[i] < x0) x0 = r[i];
+        if (r[i] > x1) x1 = r[i];
+        if (r[i + 1] < z0) z0 = r[i + 1];
+        if (r[i + 1] > z1) z1 = r[i + 1];
+      }
+    }
+    return (x1 - x0) * (z1 - z0);
+  };
+
+  const f: Features = { areas: [], lines: [], waterLines: [], bridges: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 };
+  const widthBlocks = (meters: number) => Math.max(1, Math.round(meters / scale));
+
+  for (const el of elements) {
+    const tags = el.tags;
+    if (!tags) continue;
+
+    if (el.type === 'node') {
+      if (tags.natural === 'tree' && el.lon !== undefined && el.lat !== undefined) {
+        f.trees.push({ x: (el.lon - bbox.west) * kx, z: (bbox.north - el.lat) * kz, leaf: leafOf(tags) });
+      }
+      continue;
+    }
+
+    let rings: Float32Array[] = [];
+    let closed = false;
+    if (el.type === 'way') {
+      const pts = project(el.geometry);
+      if (!pts || pts.length < 4) continue;
+      rings = [pts];
+      closed = pts.length >= 8 && pts[0] === pts[pts.length - 2] && pts[1] === pts[pts.length - 1];
+    } else {
+      if (tags.type !== 'multipolygon') continue;
+      for (const m of el.members ?? []) {
+        if (m.type !== 'way') continue;
+        const pts = project(m.geometry);
+        if (pts && pts.length >= 4) rings.push(pts);
+      }
+      if (rings.length === 0) continue;
+      closed = true;
+    }
+
+    // --- Lines -----------------------------------------------------------
+    if (el.type === 'way') {
+      const pts = rings[0];
+      if (tags.natural === 'coastline') {
+        f.coast.push(pts);
+        continue;
+      }
+      if (tags.natural === 'tree_row') {
+        f.treeRows.push(pts);
+        continue;
+      }
+      const highway = tags.highway;
+      if (highway && ROAD_WIDTH_M[highway] !== undefined && !(closed && tags.area === 'yes')) {
+        if (isSkipped(tags)) continue;
+        let meters = ROAD_WIDTH_M[highway];
+        const tagged = parseFloat(tags.width ?? '');
+        const lanes = parseFloat(tags.lanes ?? '');
+        if (tagged > 0 && tagged < 60) meters = tagged;
+        else if (lanes > 0 && lanes < 12) meters = Math.max(meters, lanes * 3.3);
+        let cls: number = S.ROAD;
+        if (highway === 'track') cls = S.TRACK;
+        else if (TRAIL_ROADS.has(highway)) cls = S.PATH;
+        else if (FOOT_ROADS.has(highway)) cls = UNPAVED.has(tags.surface ?? '') ? S.PATH : S.PAVING;
+        const line: LineFeature = { cls, width: widthBlocks(meters), pts, bridge: !!tags.bridge && tags.bridge !== 'no', variant: 0 };
+        (line.bridge ? f.bridges : f.lines).push(line);
+        if (cls === S.ROAD) f.roadMeters += clippedLength(pts, w, h) * scale;
+        continue;
+      }
+      const railway = tags.railway;
+      if (railway === 'rail' || railway === 'light_rail' || railway === 'narrow_gauge' || railway === 'subway') {
+        if (isSkipped(tags) || tags.service === 'siding' && scale >= 5) continue;
+        const line: LineFeature = { cls: S.RAIL, width: widthBlocks(3.5), pts, bridge: !!tags.bridge && tags.bridge !== 'no', variant: 0 };
+        (line.bridge ? f.bridges : f.lines).push(line);
+        continue;
+      }
+      if (tags.aeroway === 'runway' || tags.aeroway === 'taxiway') {
+        const tagged = parseFloat(tags.width ?? '');
+        const meters = tagged > 0 && tagged < 100 ? tagged : tags.aeroway === 'runway' ? 45 : 18;
+        f.lines.push({ cls: S.ROAD, width: widthBlocks(meters), pts, bridge: false, variant: 0 });
+        continue;
+      }
+      const waterway = tags.waterway;
+      if (waterway === 'river' || waterway === 'canal' || waterway === 'stream' || waterway === 'ditch' || waterway === 'drain') {
+        if (isSkipped(tags)) continue;
+        if (scale >= 5 && (waterway === 'ditch' || waterway === 'drain')) continue;
+        const tagged = parseFloat(tags.width ?? '');
+        const base = waterway === 'river' ? 10 : waterway === 'canal' ? 7 : waterway === 'stream' ? 2 : 1;
+        const meters = tagged > 0 && tagged < 500 ? tagged : base;
+        f.waterLines.push({ cls: S.WATER, width: widthBlocks(meters), pts, bridge: false, variant: WATER_FLOWING });
+        continue;
+      }
+      if (tags.man_made === 'pier' && !closed) {
+        f.lines.push({ cls: S.PIER, width: widthBlocks(3), pts, bridge: false, variant: 0 });
+        continue;
+      }
+    }
+
+    if (!closed) continue;
+
+    // --- Areas -----------------------------------------------------------
+    if (tags.building && tags.building !== 'no') {
+      if (isSkipped(tags)) continue;
+      const kind = buildingKind(tags.building);
+      const shape = tags['roof:shape'];
+      f.buildings.push({
+        id: el.id,
+        rings,
+        kind,
+        heightM: buildingHeight(tags, kind, el.id),
+        flatRoof: shape === undefined ? undefined : shape === 'flat',
+      });
+      continue;
+    }
+    const c = classifyArea(tags, el.id, scale);
+    if (c) f.areas.push({ ...c, rings, size: ringSize(rings) });
+  }
+
+  // Low priority first, big before small, so detail ends up on top.
+  f.areas.sort((a, b) => a.prio - b.prio || b.size - a.size);
+  // Narrow ways first so a main road is not cut by the footpath crossing it.
+  f.lines.sort((a, b) => a.width - b.width);
+  return f;
+}
+
+/** Length of the part of a polyline that lies inside the grid, in cells. */
+function clippedLength(pts: Float32Array, w: number, h: number): number {
+  let total = 0;
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const mx = (pts[i] + pts[i + 2]) / 2;
+    const mz = (pts[i + 1] + pts[i + 3]) / 2;
+    if (mx >= 0 && mz >= 0 && mx < w && mz < h) total += Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
+  }
+  return total;
+}

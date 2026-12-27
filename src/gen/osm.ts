@@ -1,0 +1,94 @@
+// Map features from OpenStreetMap through the public Overpass API.
+import type { Bbox } from '../lib/geo';
+import type { OsmElement } from './features';
+
+const ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+
+/** The finer the scale, the more kinds of things are worth asking for. */
+export function buildQuery(bbox: Bbox, scale: number): string {
+  const box = `${bbox.south.toFixed(6)},${bbox.west.toFixed(6)},${bbox.north.toFixed(6)},${bbox.east.toFixed(6)}`;
+  const natural = '^(water|wood|scrub|heath|grassland|fell|wetland|beach|sand|dune|bare_rock|scree|shingle|glacier|coastline|tree_row)$';
+  const parts = [
+    `way["natural"~"${natural}"]`,
+    `relation["natural"~"${natural}"]["type"="multipolygon"]`,
+    `way["landuse"]`,
+    `relation["landuse"]["type"="multipolygon"]`,
+    `way["leisure"~"^(park|garden|pitch|playground|golf_course|swimming_pool|dog_park|common)$"]`,
+    `relation["leisure"~"^(park|garden|pitch|golf_course|common)$"]["type"="multipolygon"]`,
+    `relation["waterway"]["type"="multipolygon"]`,
+    `way["aeroway"~"^(runway|taxiway|apron)$"]`,
+  ];
+  if (scale <= 2) {
+    parts.push(
+      `way["building"]`,
+      `relation["building"]["type"="multipolygon"]`,
+      `way["highway"]`,
+      `relation["highway"]["type"="multipolygon"]`,
+      `way["railway"~"^(rail|light_rail|narrow_gauge|subway)$"]`,
+      `way["waterway"]`,
+      `way["amenity"="parking"]`,
+      `way["man_made"="pier"]`,
+      `node["natural"="tree"]`,
+    );
+  } else {
+    const roads =
+      scale <= 5
+        ? 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link'
+        : 'motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link';
+    parts.push(
+      `way["highway"~"^(${roads})$"]`,
+      `way["railway"="rail"]`,
+      `way["waterway"~"^(${scale <= 5 ? 'river|canal|stream|riverbank|dock' : 'river|canal|riverbank|dock'})$"]`,
+    );
+  }
+  return `[out:json][timeout:90][maxsize:1073741824][bbox:${box}];(${parts.join(';')};);out geom qt;`;
+}
+
+export async function fetchOsm(bbox: Bbox, scale: number, signal?: AbortSignal): Promise<OsmElement[]> {
+  const body = `data=${encodeURIComponent(buildQuery(bbox, scale))}`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' };
+  // Outside a browser there is no User-Agent, and the main server refuses requests without one.
+  if (typeof navigator === 'undefined' || !navigator.userAgent || /^node/i.test(navigator.userAgent)) headers['User-Agent'] = 'world-cloner-cli/0.1';
+  let lastError = 'no answer';
+  for (const endpoint of ENDPOINTS) {
+    // Each server gets two minutes before the next one is tried.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), 120_000);
+    const onAbort = () => timeout.abort();
+    signal?.addEventListener('abort', onAbort);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        body,
+        headers,
+        signal: timeout.signal,
+      });
+      if (!res.ok) {
+        lastError = `server answered ${res.status}`;
+        continue;
+      }
+      const json = (await res.json()) as { elements?: OsmElement[]; remark?: string };
+      if (!Array.isArray(json.elements)) {
+        lastError = 'unexpected answer';
+        continue;
+      }
+      // Overpass reports a query that ran out of time or memory as a remark on a partial result.
+      if (json.remark && /error|timed out|out of memory/i.test(json.remark)) {
+        lastError = 'the map server ran out of time';
+        continue;
+      }
+      return json.elements;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      lastError = err instanceof Error ? err.message : 'network error';
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+  throw new Error(`Could not load map data (${lastError})`);
+}

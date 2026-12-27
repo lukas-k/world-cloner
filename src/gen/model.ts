@@ -1,0 +1,107 @@
+import { MAX_Y, MIN_Y } from './blocks';
+
+export const NO_WATER = -32768;
+
+/** One tree, stamped into chunks at write time rather than stored as blocks. */
+export interface Tree {
+  x: number;
+  z: number;
+  /** y of the block the trunk stands on. */
+  y: number;
+  kind: number;
+  seed: number;
+}
+
+/**
+ * The world before it becomes chunks: one record per column, plus a sparse
+ * list of extra blocks (bridges and the like) and lists of trees/buildings
+ * that are expanded only when a chunk is written.
+ */
+export class WorldModel {
+  readonly n: number;
+  readonly chunksX: number;
+  readonly chunksZ: number;
+  /** World block coordinates of grid cell (0, 0); multiples of 16. */
+  readonly originX: number;
+  readonly originZ: number;
+
+  /** Terrain height in metres, then smoothed. */
+  elev: Float32Array;
+  /** y of the top solid block. */
+  ground: Int16Array;
+  /** Surface class (see features.S). */
+  surf: Uint8Array;
+  variant: Uint8Array;
+  /** y of the top water block, or NO_WATER. */
+  waterTop: Int16Array;
+  /** Block id standing on the ground (plants, rails, rooftops at coarse scale), 0 for none. */
+  decor: Uint16Array;
+  /** Building index + 1, or 0. */
+  bld: Int32Array;
+  /** Extra roof height per building cell (pitched roofs). */
+  roofH: Uint8Array;
+
+  // Per building.
+  bBase: number[] = [];
+  bTop: number[] = [];
+  bWall: number[] = [];
+  bRoof: number[] = [];
+  bGlass: number[] = [];
+  bStyle: number[] = [];
+
+  trees: Tree[] = [];
+  /** Indices into `trees` per chunk; a tree is listed in every chunk it touches. */
+  chunkTrees = new Map<number, number[]>();
+  /** Packed extra blocks per chunk. */
+  voxels = new Map<number, number[]>();
+
+  constructor(
+    readonly w: number,
+    readonly h: number,
+    readonly scale: number,
+  ) {
+    this.n = w * h;
+    this.chunksX = Math.ceil(w / 16);
+    this.chunksZ = Math.ceil(h / 16);
+    this.originX = -16 * Math.ceil(w / 32);
+    this.originZ = -16 * Math.ceil(h / 32);
+    this.elev = new Float32Array(this.n);
+    this.ground = new Int16Array(this.n);
+    this.surf = new Uint8Array(this.n);
+    this.variant = new Uint8Array(this.n);
+    this.waterTop = new Int16Array(this.n).fill(NO_WATER);
+    this.decor = new Uint16Array(this.n);
+    this.bld = new Int32Array(this.n);
+    this.roofH = new Uint8Array(this.n);
+  }
+
+  inGrid(x: number, z: number): boolean {
+    return x >= 0 && z >= 0 && x < this.w && z < this.h;
+  }
+
+  /** Place an extra block at grid cell (x, z), world height y. */
+  setVoxel(x: number, y: number, z: number, id: number) {
+    if (x < 0 || z < 0 || x >= this.w || z >= this.h || y <= MIN_Y || y > MAX_Y) return;
+    const key = (z >> 4) * this.chunksX + (x >> 4);
+    let list = this.voxels.get(key);
+    if (!list) this.voxels.set(key, (list = []));
+    list.push(id | ((x & 15) << 12) | ((z & 15) << 16) | ((y - MIN_Y) << 20));
+  }
+
+  addTree(tree: Tree, radius: number) {
+    const index = this.trees.length;
+    this.trees.push(tree);
+    const cx0 = Math.max(0, (tree.x - radius) >> 4);
+    const cx1 = Math.min(this.chunksX - 1, (tree.x + radius) >> 4);
+    const cz0 = Math.max(0, (tree.z - radius) >> 4);
+    const cz1 = Math.min(this.chunksZ - 1, (tree.z + radius) >> 4);
+    for (let cz = cz0; cz <= cz1; cz++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const key = cz * this.chunksX + cx;
+        const list = this.chunkTrees.get(key);
+        if (list) list.push(index);
+        else this.chunkTrees.set(key, [index]);
+      }
+    }
+  }
+}

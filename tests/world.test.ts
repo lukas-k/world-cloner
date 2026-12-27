@@ -1,0 +1,262 @@
+import { unzipSync, unzlibSync } from 'fflate';
+import { describe, expect, it } from 'vitest';
+import { buildQuery } from '../src/gen/osm';
+import { type OsmElement, parseOsm, S } from '../src/gen/features';
+import { generateWorld, safeFolderName } from '../src/gen/generate';
+import { WorldModel } from '../src/gen/model';
+import { type NbtValue, readNbt } from '../src/gen/nbt';
+import { drawLine, fillPolygon } from '../src/gen/raster';
+import { readRegionChunk } from '../src/gen/region';
+import { fitVertical, markSea, treeLine } from '../src/gen/terrain';
+import { bboxAround, bboxSizeMeters, finestScaleFor, fitsScale, gridSize, metersPerDegree } from '../src/lib/geo';
+import { decodeSection } from './format.test';
+
+type Compound = { [key: string]: NbtValue };
+
+function paint(rings: number[][], w: number, h: number): string[] {
+  const grid = Array.from({ length: h }, () => new Array(w).fill('.'));
+  fillPolygon(rings.map((r) => new Float32Array(r)), w, h, (x0, x1, z) => {
+    for (let x = x0; x <= x1; x++) grid[z][x] = '#';
+  });
+  return grid.map((row) => row.join(''));
+}
+
+describe('rasterisers', () => {
+  it('fills cells whose centre is inside, leaving holes open', () => {
+    const outer = [1, 1, 7, 1, 7, 6, 1, 6, 1, 1];
+    const hole = [3, 3, 5, 3, 5, 5, 3, 5, 3, 3];
+    expect(paint([outer, hole], 8, 7)).toEqual(['........', '.######.', '.######.', '.##..##.', '.##..##.', '.######.', '........']);
+  });
+
+  it('fills a polygon whose outline arrives in pieces', () => {
+    // The same square as two open halves, as multipolygon members come.
+    expect(paint([[1, 1, 4, 1, 4, 4], [4, 4, 1, 4, 1, 1]], 5, 5)).toEqual(['.....', '.###.', '.###.', '.###.', '.....']);
+  });
+
+  it('clips to the grid', () => {
+    expect(paint([[-5, -5, 2, -5, 2, 2, -5, 2, -5, -5]], 4, 4)).toEqual(['##..', '##..', '....', '....']);
+  });
+
+  it('draws thin lines without gaps and wide lines as a band', () => {
+    const thin = new Set<string>();
+    drawLine(new Float32Array([0.5, 0.5, 9.5, 4.5]), 1, 10, 10, (x, z) => thin.add(`${x},${z}`));
+    for (let x = 0; x <= 9; x++) expect([...thin].some((c) => c.startsWith(`${x},`))).toBe(true);
+    const wide = new Set<string>();
+    drawLine(new Float32Array([0, 5, 10, 5]), 4, 10, 10, (x, z) => wide.add(`${x},${z}`));
+    expect([3, 4, 5, 6].every((z) => wide.has(`5,${z}`))).toBe(true);
+    expect(wide.has('5,2') || wide.has('5,7')).toBe(false);
+  });
+});
+
+describe('sea', () => {
+  it('floods the side to the right of a coastline', () => {
+    const m = new WorldModel(20, 20, 1);
+    // Coast running west to east through the middle: land is north (left), sea south.
+    markSea(m, [new Float32Array([-2, 10.5, 22, 10.5])]);
+    expect(m.surf[3 * 20 + 5]).toBe(S.DEFAULT);
+    expect(m.surf[15 * 20 + 5]).toBe(S.SEA);
+  });
+
+  it('keeps an island dry and its surroundings wet', () => {
+    const m = new WorldModel(30, 30, 1);
+    // Counter-clockwise on the map (clockwise in grid space, z down) keeps land on the left.
+    markSea(m, [new Float32Array([10, 10, 10, 20, 20, 20, 20, 10, 10, 10])]);
+    expect(m.surf[15 * 30 + 15]).toBe(S.DEFAULT);
+    expect(m.surf[2 * 30 + 2]).toBe(S.SEA);
+  });
+});
+
+describe('vertical fit', () => {
+  it('keeps true scale for gentle terrain and squeezes mountains into the build height', () => {
+    const flat = new WorldModel(4, 4, 1);
+    flat.elev.set([100, 110, 120, 130]);
+    const a = fitVertical(flat, 20);
+    expect(a.metersPerBlock).toBe(1);
+    expect(a.baseY).toBe(64);
+
+    const alp = new WorldModel(4, 4, 5);
+    alp.elev.fill(1500);
+    alp.elev[0] = 4400;
+    const b = fitVertical(alp, 0);
+    expect(b.metersPerBlock).toBeGreaterThan(5);
+    expect(b.baseY + (4400 - 1500) / b.metersPerBlock).toBeLessThanOrEqual(319 - 16);
+  });
+
+  it('puts the tree line lower towards the poles', () => {
+    expect(treeLine(0)).toBeGreaterThan(treeLine(46));
+    expect(treeLine(46)).toBeGreaterThan(2000);
+    expect(treeLine(69)).toBeLessThan(500);
+  });
+});
+
+describe('geo', () => {
+  it('measures boxes in metres', () => {
+    const box = bboxAround({ lng: 9.93, lat: 51.53 }, 1000, 500);
+    const size = bboxSizeMeters(box);
+    expect(size.width).toBeCloseTo(1000, 3);
+    expect(size.height).toBeCloseTo(500, 3);
+    expect(gridSize(box, 2)).toEqual({ w: 500, h: 250 });
+    expect(metersPerDegree(0).lon).toBeCloseTo(111319, -1);
+  });
+
+  it('picks the finest scale that fits', () => {
+    expect(finestScaleFor(bboxAround({ lng: 0, lat: 45 }, 1500, 900))).toBe(1);
+    expect(finestScaleFor(bboxAround({ lng: 0, lat: 45 }, 2048, 2048))).toBe(1);
+    expect(finestScaleFor(bboxAround({ lng: 0, lat: 45 }, 3000, 900))).toBe(2);
+    expect(finestScaleFor(bboxAround({ lng: 0, lat: 45 }, 18000, 9000))).toBe(10);
+    expect(finestScaleFor(bboxAround({ lng: 0, lat: 45 }, 30000, 9000))).toBeNull();
+    expect(fitsScale(bboxAround({ lng: 0, lat: 45 }, 5000, 100), 2)).toBe(false);
+  });
+});
+
+describe('map features', () => {
+  const grid = { bbox: { west: 0, south: 0, east: 0.001, north: 0.001 }, w: 100, h: 100, scale: 1 };
+  const square = (lon: number, lat: number, d: number) => [
+    { lon, lat },
+    { lon: lon + d, lat },
+    { lon: lon + d, lat: lat + d },
+    { lon, lat: lat + d },
+    { lon, lat },
+  ];
+
+  it('sorts tags into buildings, roads, bridges, water and land cover', () => {
+    const elements: OsmElement[] = [
+      { type: 'way', id: 1, tags: { building: 'house', 'building:levels': '2' }, geometry: square(0.0001, 0.0001, 0.0001) },
+      { type: 'way', id: 2, tags: { highway: 'residential' }, geometry: [{ lon: 0, lat: 0.0005 }, { lon: 0.001, lat: 0.0005 }] },
+      { type: 'way', id: 3, tags: { highway: 'primary', bridge: 'yes' }, geometry: [{ lon: 0, lat: 0.0006 }, { lon: 0.001, lat: 0.0006 }] },
+      { type: 'way', id: 4, tags: { highway: 'footway', tunnel: 'yes' }, geometry: [{ lon: 0, lat: 0.0007 }, { lon: 0.001, lat: 0.0007 }] },
+      { type: 'way', id: 5, tags: { natural: 'water' }, geometry: square(0.0005, 0.0001, 0.0002) },
+      { type: 'way', id: 6, tags: { landuse: 'forest', leaf_type: 'needleleaved' }, geometry: square(0.0005, 0.0007, 0.0002) },
+      { type: 'way', id: 7, tags: { waterway: 'stream' }, geometry: [{ lon: 0, lat: 0.0002 }, { lon: 0.0004, lat: 0.0003 }] },
+      { type: 'node', id: 8, tags: { natural: 'tree' }, lon: 0.0005, lat: 0.0005 },
+      { type: 'way', id: 9, tags: { natural: 'coastline' }, geometry: [{ lon: 0, lat: 0 }, { lon: 0.001, lat: 0 }] },
+      {
+        type: 'relation',
+        id: 10,
+        tags: { type: 'multipolygon', building: 'apartments', height: '30' },
+        members: [{ type: 'way', role: 'outer', geometry: square(0.0007, 0.0003, 0.0002) }],
+      },
+    ];
+    const f = parseOsm(elements, grid);
+    expect(f.buildings.map((b) => [b.kind, b.heightM])).toEqual([
+      ['house', 6],
+      ['apartments', 30],
+    ]);
+    expect(f.lines).toHaveLength(1);
+    expect(f.lines[0].cls).toBe(S.ROAD);
+    expect(f.lines[0].width).toBe(6);
+    expect(f.bridges).toHaveLength(1);
+    expect(f.waterLines).toHaveLength(1);
+    expect(f.areas.map((a) => a.cls)).toEqual([S.FOREST, S.WATER]);
+    expect(f.trees).toHaveLength(1);
+    expect(f.coast).toHaveLength(1);
+    expect(f.roadMeters).toBeGreaterThan(190);
+    // North is up on the map and z grows south.
+    expect(f.trees[0].z).toBeCloseTo(50, 3);
+    expect(Array.from(f.buildings[0].rings[0].slice(0, 2))).toEqual([10, 90]);
+  });
+
+  it('asks for less detail at landscape scales', () => {
+    const box = { west: 9, south: 51, east: 9.1, north: 51.1 };
+    expect(buildQuery(box, 1)).toContain('way["building"]');
+    expect(buildQuery(box, 10)).not.toContain('building');
+    expect(buildQuery(box, 10)).toContain('[bbox:51.000000,9.000000,51.100000,9.100000]');
+  });
+});
+
+describe('generateWorld', () => {
+  const bbox = bboxAround({ lng: 10, lat: 50 }, 80, 64);
+  const { w, h } = gridSize(bbox, 1);
+  const lonAt = (x: number) => bbox.west + (x / w) * (bbox.east - bbox.west);
+  const latAt = (z: number) => bbox.north - (z / h) * (bbox.north - bbox.south);
+  const rect = (x0: number, z0: number, x1: number, z1: number) =>
+    [
+      [x0, z0],
+      [x1, z0],
+      [x1, z1],
+      [x0, z1],
+      [x0, z0],
+    ].map(([x, z]) => ({ lon: lonAt(x), lat: latAt(z) }));
+
+  const osm: OsmElement[] = [
+    { type: 'way', id: 11, tags: { building: 'apartments', height: '12', 'roof:shape': 'flat' }, geometry: rect(10, 10, 22, 20) },
+    { type: 'way', id: 12, tags: { highway: 'residential' }, geometry: [{ lon: lonAt(0), lat: latAt(40.5) }, { lon: lonAt(80), lat: latAt(40.5) }] },
+    { type: 'way', id: 13, tags: { natural: 'water' }, geometry: rect(50, 5, 70, 25) },
+  ];
+  const elevation = new Float32Array(w * h).fill(200);
+  const result = generateWorld({ bbox, scale: 1, name: 'Test: Ort/1', gameMode: 'survival' }, { elevation, osm });
+  const files = unzipSync(result.zip);
+
+  const blockAt = (wx: number, y: number, wz: number): string => {
+    const cx = wx >> 4;
+    const cz = wz >> 4;
+    const region = files[`${result.folderName}/region/r.${cx >> 5}.${cz >> 5}.mca`];
+    const chunk = readNbt(unzlibSync(readRegionChunk(region, cx, cz)!)).value;
+    const section = (chunk.sections as Compound[]).find((s) => s.Y === y >> 4)!;
+    return decodeSection(section)[((y & 15) << 8) | ((wz & 15) << 4) | (wx & 15)];
+  };
+  // Grid (0,0) sits at a chunk corner north-west of the origin.
+  const ox = -16 * Math.ceil(w / 32);
+  const oz = -16 * Math.ceil(h / 32);
+
+  it('packs a world folder with everything Minecraft needs', () => {
+    expect(w).toBe(80);
+    expect(h).toBe(64);
+    expect(result.folderName).toBe('Test Ort 1');
+    expect(result.fileName).toBe('Test_Ort_1.zip');
+    const names = Object.keys(files).filter((n) => !n.endsWith('/'));
+    expect(names).toContain('Test Ort 1/level.dat');
+    expect(names).toContain('Test Ort 1/icon.png');
+    expect(names.filter((n) => n.endsWith('.mca')).length).toBeGreaterThan(0);
+    expect(result.stats.chunks).toBe(5 * 4);
+    expect(result.stats.buildings).toBe(1);
+    expect(result.preview.width).toBe(80);
+  });
+
+  it('builds terrain from bedrock up to grass at the fitted height', () => {
+    expect(blockAt(ox + 40, -64, oz + 55)).toBe('minecraft:bedrock');
+    expect(blockAt(ox + 40, -10, oz + 55)).toBe('minecraft:deepslate');
+    expect(blockAt(ox + 40, 30, oz + 55)).toBe('minecraft:stone');
+    expect(blockAt(ox + 40, 63, oz + 55)).toBe('minecraft:dirt');
+    expect(blockAt(ox + 40, 64, oz + 55)).toBe('minecraft:grass_block');
+    expect(blockAt(ox + 40, 70, oz + 55)).toBe('minecraft:air');
+  });
+
+  it('paves the road, fills the lake and raises the building', () => {
+    expect(blockAt(ox + 30, 64, oz + 40)).toBe('minecraft:gray_concrete');
+    expect(blockAt(ox + 60, 63, oz + 15)).toBe('minecraft:water');
+    expect(blockAt(ox + 60, 64, oz + 15)).toBe('minecraft:air');
+    // Wall at the footprint edge, hollow inside, roof 12 blocks up.
+    expect(blockAt(ox + 10, 64, oz + 10)).toBe('minecraft:smooth_stone');
+    expect(blockAt(ox + 10, 65, oz + 10)).not.toBe('minecraft:air');
+    expect(blockAt(ox + 16, 68, oz + 15)).toBe('minecraft:air');
+    expect(blockAt(ox + 16, 76, oz + 15)).not.toBe('minecraft:air');
+    expect(blockAt(ox + 16, 79, oz + 15)).toBe('minecraft:air');
+  });
+
+  it('spawns the player on open ground', () => {
+    const { spawn } = result.stats;
+    expect(blockAt(spawn.x, spawn.y, spawn.z)).toBe('minecraft:air');
+    expect(blockAt(spawn.x, spawn.y - 1, spawn.z)).not.toBe('minecraft:air');
+  });
+
+  it('leaves columns outside the area empty', () => {
+    // 80 wide: the last chunk column exists and is solid; nothing is generated beyond the grid.
+    expect(blockAt(ox + 79, 64, oz + 55)).toBe('minecraft:grass_block');
+    expect(files[`${result.folderName}/region/r.1.0.mca`]).toBeUndefined();
+  });
+
+  it('still makes a terrain-only world when map data is missing', () => {
+    const bare = generateWorld({ bbox, scale: 1, name: '', gameMode: 'creative' }, { elevation, osm: null });
+    expect(bare.stats.hasMapData).toBe(false);
+    expect(bare.folderName).toBe('Real World');
+  });
+});
+
+describe('safeFolderName', () => {
+  it('keeps names usable on every file system', () => {
+    expect(safeFolderName('Göttingen: Altstadt')).toBe('Gottingen Altstadt');
+    expect(safeFolderName('  ../..  ')).toBe('Real World');
+    expect(safeFolderName('a'.repeat(80))).toHaveLength(48);
+  });
+});

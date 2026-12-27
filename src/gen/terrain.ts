@@ -1,0 +1,388 @@
+// Ground shape: heights, water, sea and what covers each column.
+import { MAX_Y, MIN_Y } from './blocks';
+import { type Features, S, WATER_FLOWING } from './features';
+import { NO_WATER, type WorldModel } from './model';
+import { drawLine, fillPolygon, hash2 } from './raster';
+
+export interface VerticalFit {
+  /** Metres of real height per block of world height. */
+  metersPerBlock: number;
+  /** World y of the lowest land. */
+  baseY: number;
+  minElevation: number;
+  maxElevation: number;
+  /** World y of real-world sea level (elevation 0). */
+  seaY: number;
+}
+
+/** Separable box blur, repeated: takes the noise out of the elevation data. */
+export function smooth(data: Float32Array, w: number, h: number, radius: number, passes: number) {
+  if (radius < 1) return;
+  const tmp = new Float32Array(data.length);
+  for (let p = 0; p < passes; p++) {
+    for (let z = 0; z < h; z++) {
+      const row = z * w;
+      let sum = 0;
+      let count = 0;
+      for (let x = 0; x <= Math.min(radius, w - 1); x++) {
+        sum += data[row + x];
+        count++;
+      }
+      for (let x = 0; x < w; x++) {
+        tmp[row + x] = sum / count;
+        const add = x + radius + 1;
+        const drop = x - radius;
+        if (add < w) {
+          sum += data[row + add];
+          count++;
+        }
+        if (drop >= 0) {
+          sum -= data[row + drop];
+          count--;
+        }
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      let count = 0;
+      for (let z = 0; z <= Math.min(radius, h - 1); z++) {
+        sum += tmp[z * w + x];
+        count++;
+      }
+      for (let z = 0; z < h; z++) {
+        data[z * w + x] = sum / count;
+        const add = z + radius + 1;
+        const drop = z - radius;
+        if (add < h) {
+          sum += tmp[add * w + x];
+          count++;
+        }
+        if (drop >= 0) {
+          sum -= tmp[drop * w + x];
+          count--;
+        }
+      }
+    }
+  }
+}
+
+/** Paint land cover, water and roads into the surface grid. */
+export function paintSurface(m: WorldModel, f: Features) {
+  const { w, h, surf, variant } = m;
+  for (const a of f.areas) {
+    fillPolygon(a.rings, w, h, (x0, x1, z) => {
+      const row = z * w;
+      surf.fill(a.cls, row + x0, row + x1 + 1);
+      variant.fill(a.variant, row + x0, row + x1 + 1);
+    });
+  }
+  for (const l of f.waterLines) {
+    drawLine(l.pts, l.width, w, h, (x, z) => {
+      const i = z * w + x;
+      if (surf[i] !== S.WATER) {
+        surf[i] = S.WATER;
+        variant[i] = WATER_FLOWING;
+      }
+    });
+  }
+  markSea(m, f.coast);
+  for (const l of f.lines) {
+    drawLine(l.pts, l.width, w, h, (x, z) => {
+      const i = z * w + x;
+      // Piers stand in water; nothing else is drawn onto open sea.
+      if (surf[i] === S.SEA && l.cls !== S.PIER) return;
+      surf[i] = l.cls;
+      variant[i] = 0;
+    });
+  }
+}
+
+/**
+ * OSM has no sea polygons, only coastlines with land on their left. Draw the
+ * coastlines as walls, split what is left into connected regions, and let the
+ * points just left and right of each coastline vote on what a region is.
+ */
+export function markSea(m: WorldModel, coast: Float32Array[]) {
+  if (coast.length === 0) return;
+  const { w, h, n, surf } = m;
+  const WALL = 0xffffffff;
+  const region = new Uint32Array(n);
+  for (const line of coast) {
+    drawLine(line, 1, w, h, (x, z) => {
+      region[z * w + x] = WALL;
+    });
+  }
+  // Label regions (4-connected, which an 8-connected wall cannot leak through).
+  let regions = 0;
+  const queue = new Int32Array(n);
+  for (let start = 0; start < n; start++) {
+    if (region[start] !== 0) continue;
+    const id = ++regions;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    region[start] = id;
+    while (head < tail) {
+      const i = queue[head++];
+      const x = i % w;
+      if (x > 0 && region[i - 1] === 0) {
+        region[i - 1] = id;
+        queue[tail++] = i - 1;
+      }
+      if (x < w - 1 && region[i + 1] === 0) {
+        region[i + 1] = id;
+        queue[tail++] = i + 1;
+      }
+      if (i >= w && region[i - w] === 0) {
+        region[i - w] = id;
+        queue[tail++] = i - w;
+      }
+      if (i < n - w && region[i + w] === 0) {
+        region[i + w] = id;
+        queue[tail++] = i + w;
+      }
+    }
+  }
+  const seaVotes = new Int32Array(regions + 1);
+  const landVotes = new Int32Array(regions + 1);
+  const vote = (x: number, z: number, votes: Int32Array) => {
+    const cx = Math.floor(x);
+    const cz = Math.floor(z);
+    if (cx < 0 || cz < 0 || cx >= w || cz >= h) return;
+    const r = region[cz * w + cx];
+    if (r !== WALL) votes[r]++;
+  };
+  for (const line of coast) {
+    for (let i = 0; i + 3 < line.length; i += 2) {
+      const dx = line[i + 2] - line[i];
+      const dz = line[i + 3] - line[i + 1];
+      const len = Math.hypot(dx, dz);
+      if (len === 0) continue;
+      // In grid space (z points south) the sea side, right of travel, is (-dz, dx).
+      const nx = (-dz / len) * 1.6;
+      const nz = (dx / len) * 1.6;
+      const steps = Math.max(1, Math.ceil(len));
+      for (let s = 0; s <= steps; s++) {
+        const px = line[i] + (dx * s) / steps;
+        const pz = line[i + 1] + (dz * s) / steps;
+        vote(px + nx, pz + nz, seaVotes);
+        vote(px - nx, pz - nz, landVotes);
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const r = region[i];
+    if (r !== WALL && seaVotes[r] > landVotes[r] && surf[i] !== S.PIER) surf[i] = S.SEA;
+  }
+}
+
+/** Decide how real heights map onto the 384 blocks a world has. */
+export function fitVertical(m: WorldModel, tallestBuildingBlocks: number): VerticalFit {
+  const { n, elev, surf, scale } = m;
+  let min = Infinity;
+  let max = -Infinity;
+  let hasSea = false;
+  for (let i = 0; i < n; i++) {
+    if (surf[i] === S.SEA) {
+      hasSea = true;
+      continue;
+    }
+    const e = elev[i];
+    if (e < min) min = e;
+    if (e > max) max = e;
+  }
+  if (!Number.isFinite(min)) {
+    min = 0;
+    max = 0;
+  }
+  if (hasSea && min > 0) min = 0;
+
+  // Room kept free below the lowest land for sea floor or lake beds.
+  const below = hasSea ? 30 : 10;
+  const lowestBase = MIN_Y + 4 + below;
+  const topForTerrain = MAX_Y - 16;
+  const topForBuildings = MAX_Y - 3;
+  const range = (max - min) / scale;
+  let metersPerBlock = scale;
+  let baseY = 64;
+  const want = range + Math.min(tallestBuildingBlocks, 260);
+  if (baseY + want > topForBuildings) baseY = Math.max(lowestBase, Math.floor(topForBuildings - want));
+  if (baseY + range > topForTerrain) {
+    baseY = lowestBase;
+    metersPerBlock = Math.max(scale, (max - min) / (topForTerrain - lowestBase));
+  }
+  const seaY = baseY + Math.round((0 - min) / metersPerBlock);
+  return { metersPerBlock, baseY, minElevation: min, maxElevation: max, seaY };
+}
+
+export function applyHeights(m: WorldModel, fit: VerticalFit) {
+  const { n, elev, ground } = m;
+  const lowest = MIN_Y + 3;
+  for (let i = 0; i < n; i++) {
+    const y = fit.baseY + Math.round((elev[i] - fit.minElevation) / fit.metersPerBlock);
+    ground[i] = y < lowest ? lowest : y > MAX_Y - 8 ? MAX_Y - 8 : y;
+  }
+}
+
+/**
+ * Give water a surface and a bed. Lakes get one level; rivers follow the
+ * terrain downhill; the sea sits at real-world zero.
+ */
+export function shapeWater(m: WorldModel, fit: VerticalFit) {
+  const { w, h, n, surf, variant, ground, waterTop } = m;
+
+  // Distance to the nearest non-water cell, capped, for bed depth.
+  const CAP = 24;
+  const dist = new Uint8Array(n);
+  for (let i = 0; i < n; i++) dist[i] = surf[i] === S.WATER || surf[i] === S.SEA ? CAP : 0;
+  for (let z = 0; z < h; z++) {
+    for (let x = 0; x < w; x++) {
+      const i = z * w + x;
+      if (dist[i] === 0) continue;
+      let d = dist[i];
+      if (x > 0 && dist[i - 1] + 1 < d) d = dist[i - 1] + 1;
+      if (z > 0 && dist[i - w] + 1 < d) d = dist[i - w] + 1;
+      dist[i] = d;
+    }
+  }
+  for (let z = h - 1; z >= 0; z--) {
+    for (let x = w - 1; x >= 0; x--) {
+      const i = z * w + x;
+      if (dist[i] === 0) continue;
+      let d = dist[i];
+      if (x < w - 1 && dist[i + 1] + 1 < d) d = dist[i + 1] + 1;
+      if (z < h - 1 && dist[i + w] + 1 < d) d = dist[i + w] + 1;
+      dist[i] = d;
+    }
+  }
+
+  const minWater = MIN_Y + 6;
+  const seen = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  const level = new Int16Array(n);
+  const scratch = new Int16Array(n);
+  for (let start = 0; start < n; start++) {
+    if (surf[start] !== S.WATER || seen[start]) continue;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    seen[start] = 1;
+    let flowingCells = 0;
+    while (head < tail) {
+      const i = queue[head++];
+      if (variant[i] & WATER_FLOWING) flowingCells++;
+      const x = i % w;
+      if (x > 0 && !seen[i - 1] && surf[i - 1] === S.WATER) {
+        seen[i - 1] = 1;
+        queue[tail++] = i - 1;
+      }
+      if (x < w - 1 && !seen[i + 1] && surf[i + 1] === S.WATER) {
+        seen[i + 1] = 1;
+        queue[tail++] = i + 1;
+      }
+      if (i >= w && !seen[i - w] && surf[i - w] === S.WATER) {
+        seen[i - w] = 1;
+        queue[tail++] = i - w;
+      }
+      if (i < n - w && !seen[i + w] && surf[i + w] === S.WATER) {
+        seen[i + w] = 1;
+        queue[tail++] = i + w;
+      }
+    }
+    const cells = queue.subarray(0, tail);
+    const heights = new Int16Array(tail);
+    for (let k = 0; k < tail; k++) heights[k] = ground[cells[k]];
+    heights.sort();
+    const p10 = heights[Math.floor(tail * 0.1)];
+    const p25 = heights[Math.floor(tail * 0.25)];
+    const p90 = heights[Math.floor(tail * 0.9)];
+    const flat = p90 - p10 <= 2 || flowingCells * 2 < tail;
+    const maxDepth = flat ? 5 : 3;
+
+    if (flat) {
+      for (let k = 0; k < tail; k++) level[cells[k]] = p25;
+    } else {
+      // Let each cell sink to the lowest terrain a few cells around it, so the
+      // surface steps down along the river instead of following every bump.
+      for (let k = 0; k < tail; k++) level[cells[k]] = ground[cells[k]];
+      const rounds = Math.max(2, Math.round(6 / m.scale));
+      for (let r = 0; r < rounds; r++) {
+        for (let k = 0; k < tail; k++) {
+          const i = cells[k];
+          const x = i % w;
+          let v = level[i];
+          if (x > 0 && surf[i - 1] === S.WATER && level[i - 1] < v) v = level[i - 1];
+          if (x < w - 1 && surf[i + 1] === S.WATER && level[i + 1] < v) v = level[i + 1];
+          if (i >= w && surf[i - w] === S.WATER && level[i - w] < v) v = level[i - w];
+          if (i < n - w && surf[i + w] === S.WATER && level[i + w] < v) v = level[i + w];
+          scratch[i] = v;
+        }
+        for (let k = 0; k < tail; k++) level[cells[k]] = scratch[cells[k]];
+      }
+    }
+    for (let k = 0; k < tail; k++) {
+      const i = cells[k];
+      const top = Math.max(minWater, level[i] - 1);
+      waterTop[i] = top;
+      ground[i] = top - Math.min(maxDepth, Math.max(1, dist[i]));
+    }
+  }
+
+  const seaTop = Math.max(minWater, fit.seaY - 1);
+  for (let i = 0; i < n; i++) {
+    if (surf[i] !== S.SEA) continue;
+    waterTop[i] = seaTop;
+    const shelf = seaTop - Math.min(3, Math.max(1, dist[i]));
+    ground[i] = Math.max(seaTop - 26, MIN_Y + 3, Math.min(ground[i], shelf));
+  }
+
+  // Banks never sit below the water they hold.
+  for (let z = 0; z < h; z++) {
+    for (let x = 0; x < w; x++) {
+      const i = z * w + x;
+      const top = waterTop[i];
+      if (top === NO_WATER) continue;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const nz = z + dz;
+          if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
+          const j = nz * w + nx;
+          if (waterTop[j] === NO_WATER && ground[j] < top) ground[j] = top;
+        }
+      }
+    }
+  }
+}
+
+/** Above this elevation (metres) trees give way to rock and thin grass. */
+export function treeLine(latitude: number): number {
+  const a = Math.abs(latitude);
+  return a <= 30 ? 3800 : Math.max(0, 3800 - (a - 30) * 95);
+}
+
+/** Columns nothing claimed become grass, rock or snow depending on slope and altitude. */
+export function fillDefaultSurface(m: WorldModel, latitude: number) {
+  const { w, h, surf, ground, elev } = m;
+  const trees = treeLine(latitude);
+  const snow = trees + 800;
+  for (let z = 0; z < h; z++) {
+    for (let x = 0; x < w; x++) {
+      const i = z * w + x;
+      const cls = surf[i];
+      if (cls !== S.DEFAULT && cls !== S.GRASS && cls !== S.MEADOW && cls !== S.SCRUB) continue;
+      const gx = (ground[z * w + Math.min(w - 1, x + 1)] - ground[z * w + Math.max(0, x - 1)]) / 2;
+      const gz = (ground[Math.min(h - 1, z + 1) * w + x] - ground[Math.max(0, z - 1) * w + x]) / 2;
+      const steep = gx * gx + gz * gz;
+      const e = elev[i];
+      const roll = hash2(x, z, 11) % 100;
+      if (steep > 1.7 || (steep > 1.0 && roll < 50)) {
+        surf[i] = S.ROCK;
+      } else if (cls === S.DEFAULT) {
+        if (e > snow) surf[i] = steep > 0.7 ? S.ROCK : S.SNOW;
+        else if (e > trees) surf[i] = steep > 0.5 || roll < 35 ? S.ROCK : S.MEADOW;
+        else surf[i] = S.GRASS;
+      }
+    }
+  }
+}

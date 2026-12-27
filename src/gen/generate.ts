@@ -1,0 +1,262 @@
+// The whole pipeline from map data to a zipped world folder. Runs in a web
+// worker in the app and directly under Node in tests and tooling.
+import { encode as encodePng } from 'fast-png';
+import { strToU8, zipSync, type Zippable } from 'fflate';
+import { type Bbox, gridSize, type Scale } from '../lib/geo';
+import { assemble } from './assemble';
+import { BLOCKS, WATER } from './blocks';
+import { placeBuildings, tallestBuilding } from './buildings';
+import { VERSION_NAME } from './chunk';
+import { type OsmElement, parseOsm, S } from './features';
+import { buildLevelDat } from './level';
+import { NO_WATER, WorldModel } from './model';
+import { buildBridges, layRails, levelPiers } from './structures';
+import { applyHeights, fillDefaultSurface, fitVertical, paintSurface, shapeWater, smooth } from './terrain';
+import { plantTrees, scatterDecor } from './vegetation';
+
+export interface GenerateOptions {
+  bbox: Bbox;
+  scale: Scale;
+  name: string;
+  gameMode: 'creative' | 'survival';
+}
+
+export interface GenerateInputs {
+  /** Elevation in metres per grid cell, row by row from the north-west corner. */
+  elevation: Float32Array;
+  /** OpenStreetMap elements, or null when the map data could not be loaded. */
+  osm: OsmElement[] | null;
+}
+
+export interface WorldStats {
+  widthBlocks: number;
+  heightBlocks: number;
+  chunks: number;
+  buildings: number;
+  trees: number;
+  roadKm: number;
+  minElevation: number;
+  maxElevation: number;
+  /** Metres of real height per block; larger than the scale when heights had to be squeezed. */
+  verticalMetersPerBlock: number;
+  hasMapData: boolean;
+  spawn: { x: number; y: number; z: number };
+}
+
+export interface GenerateResult {
+  zip: Uint8Array;
+  fileName: string;
+  folderName: string;
+  preview: { width: number; height: number; rgba: Uint8ClampedArray };
+  stats: WorldStats;
+  /** A few known blocks in world coordinates, for checking the world in the real game. */
+  probes: { x: number; y: number; z: number; block: string }[];
+}
+
+export type ProgressFn = (stage: string, fraction: number) => void;
+
+/** A folder name every operating system accepts. */
+export function safeFolderName(name: string): string {
+  const cleaned = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9 _.-]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+|[. ]+$/g, '')
+    .slice(0, 48);
+  return cleaned || 'Real World';
+}
+
+export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, progress: ProgressFn = () => {}): GenerateResult {
+  const { bbox, scale } = opts;
+  const { w, h } = gridSize(bbox, scale);
+  if (inputs.elevation.length !== w * h) throw new Error('Elevation grid does not match the selected area');
+  const latitude = (bbox.south + bbox.north) / 2;
+
+  progress('Shaping the terrain', 0);
+  const m = new WorldModel(w, h, scale);
+  m.elev.set(inputs.elevation);
+  smooth(m.elev, w, h, scale === 1 ? 3 : scale === 2 ? 2 : 1, 2);
+
+  const features = parseOsm(inputs.osm ?? [], { bbox, w, h, scale });
+  paintSurface(m, features);
+  const fit = fitVertical(m, scale <= 2 ? tallestBuilding(features.buildings, scale) : 0);
+  applyHeights(m, fit);
+  shapeWater(m, fit);
+  levelPiers(m);
+  fillDefaultSurface(m, latitude);
+
+  progress('Raising buildings', 0.1);
+  const buildings = scale <= 2 ? placeBuildings(m, features.buildings) : 0;
+  buildBridges(m, features.bridges);
+
+  progress('Planting trees', 0.16);
+  scatterDecor(m);
+  layRails(m, features.lines);
+  const trees = plantTrees(m, features, latitude);
+
+  const assembled = assemble(m, (done, total) => progress('Placing blocks', 0.2 + 0.7 * (done / total)));
+
+  progress('Packing the world', 0.92);
+  const spawn = pickSpawn(m, assembled.topY);
+  const folderName = safeFolderName(opts.name);
+  const preview = renderPreview(m, assembled.topY, assembled.topId);
+
+  const world: Zippable = {
+    'level.dat': buildLevelDat({
+      name: opts.name.trim() || folderName,
+      gameType: opts.gameMode === 'creative' ? 1 : 0,
+      spawn,
+      lastPlayedMs: Date.now(),
+    }),
+    'icon.png': renderIcon(preview),
+    'README.txt': strToU8(readme(opts, w, h)),
+    region: Object.fromEntries(assembled.regions.map((r) => [r.name, r.data])),
+  };
+  // Chunks are already compressed, but region files pad each one to 4 KiB;
+  // a fast deflate pass squeezes that padding back out of the download.
+  const zip = zipSync({ [folderName]: world }, { level: 1 });
+
+  const probes: GenerateResult['probes'] = [];
+  for (const [fx, fz] of [[0.5, 0.5], [0.1, 0.1], [0.9, 0.15], [0.2, 0.85], [0.8, 0.8], [0.35, 0.6], [0.65, 0.4]]) {
+    const x = Math.min(w - 1, Math.floor(w * fx));
+    const z = Math.min(h - 1, Math.floor(h * fz));
+    const i = z * w + x;
+    probes.push({ x: m.originX + x, y: assembled.topY[i], z: m.originZ + z, block: BLOCKS[assembled.topId[i]].name });
+    probes.push({ x: m.originX + x, y: -64, z: m.originZ + z, block: 'minecraft:bedrock' });
+  }
+  progress('Done', 1);
+
+  return {
+    zip,
+    fileName: `${folderName.replace(/ /g, '_')}.zip`,
+    folderName,
+    preview,
+    stats: {
+      widthBlocks: w,
+      heightBlocks: h,
+      chunks: assembled.chunkCount,
+      buildings,
+      trees,
+      roadKm: features.roadMeters / 1000,
+      minElevation: fit.minElevation,
+      maxElevation: fit.maxElevation,
+      verticalMetersPerBlock: fit.metersPerBlock,
+      hasMapData: inputs.osm !== null,
+      spawn,
+    },
+    probes,
+  };
+}
+
+/** The open spot nearest the middle of the map, in world coordinates. */
+function pickSpawn(m: WorldModel, topY: Int16Array): { x: number; y: number; z: number } {
+  const cx = m.w >> 1;
+  const cz = m.h >> 1;
+  let best = cz * m.w + cx;
+  let bestScore = Infinity;
+  const reach = Math.min(96, Math.max(m.w, m.h));
+  for (let dz = -reach; dz <= reach; dz++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      const x = cx + dx;
+      const z = cz + dz;
+      if (!m.inGrid(x, z)) continue;
+      const i = z * m.w + x;
+      const cls = m.surf[i];
+      if (cls === S.BUILDING || m.waterTop[i] !== NO_WATER) continue;
+      // Prefer open ground over standing in a tree top.
+      const canopy = topY[i] - m.ground[i] > 1 ? 400 : 0;
+      const score = dx * dx + dz * dz + canopy;
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+  }
+  return { x: m.originX + (best % m.w), y: topY[best] + 1, z: m.originZ + ((best / m.w) | 0) };
+}
+
+/** Top-down picture of the finished world, at most 1024 pixels on its long side. */
+function renderPreview(m: WorldModel, topY: Int16Array, topId: Uint16Array) {
+  const step = Math.max(1, Math.ceil(Math.max(m.w, m.h) / 1024));
+  const width = Math.floor(m.w / step);
+  const height = Math.floor(m.h / step);
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let py = 0; py < height; py++) {
+    for (let px = 0; px < width; px++) {
+      const x = px * step;
+      const z = py * step;
+      const i = z * m.w + x;
+      const id = topId[i];
+      const color = BLOCKS[id].color;
+      let r = (color >> 16) & 0xff;
+      let g = (color >> 8) & 0xff;
+      let b = color & 0xff;
+      let shade = 1;
+      if (id === WATER) {
+        // Deeper water reads darker.
+        shade = 1 - Math.min(0.35, (topY[i] - m.ground[i]) * 0.035);
+      } else if (x >= step && z >= step) {
+        // Light from the north-west.
+        const rise = (topY[i] - topY[i - (m.w + 1) * step]) / step;
+        shade = 1 + Math.max(-0.32, Math.min(0.28, rise * 0.09));
+      }
+      r *= shade;
+      g *= shade;
+      b *= shade;
+      const o = (py * width + px) * 4;
+      rgba[o] = r;
+      rgba[o + 1] = g;
+      rgba[o + 2] = b;
+      rgba[o + 3] = 255;
+    }
+  }
+  return { width, height, rgba };
+}
+
+/** The 64x64 picture Minecraft shows next to the world in its list. */
+function renderIcon(preview: { width: number; height: number; rgba: Uint8ClampedArray }): Uint8Array {
+  const size = 64;
+  const side = Math.min(preview.width, preview.height);
+  const offX = (preview.width - side) >> 1;
+  const offY = (preview.height - side) >> 1;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const sx = offX + Math.floor(((x + 0.5) * side) / size);
+      const sy = offY + Math.floor(((y + 0.5) * side) / size);
+      const s = (sy * preview.width + sx) * 4;
+      const o = (y * size + x) * 4;
+      data[o] = preview.rgba[s];
+      data[o + 1] = preview.rgba[s + 1];
+      data[o + 2] = preview.rgba[s + 2];
+      data[o + 3] = 255;
+    }
+  }
+  return encodePng({ width: size, height: size, data, channels: 4, depth: 8 });
+}
+
+function readme(opts: GenerateOptions, w: number, h: number): string {
+  const b = opts.bbox;
+  return [
+    `${opts.name}`,
+    `A piece of the real world as a Minecraft: Java Edition world.`,
+    ``,
+    `Area: ${b.south.toFixed(5)}, ${b.west.toFixed(5)} to ${b.north.toFixed(5)}, ${b.east.toFixed(5)}`,
+    `Size: ${w} x ${h} blocks, 1 block = ${opts.scale} m`,
+    `Made for Minecraft Java Edition ${VERSION_NAME} or newer.`,
+    ``,
+    `How to install`,
+    `1. Move this whole folder (the one containing level.dat) into your Minecraft "saves" folder:`,
+    `   Windows: %APPDATA%\\.minecraft\\saves`,
+    `   macOS:   ~/Library/Application Support/minecraft/saves`,
+    `   Linux:   ~/.minecraft/saves`,
+    `2. Start Minecraft: Java Edition, choose Singleplayer and open the world.`,
+    ``,
+    `Map data (c) OpenStreetMap contributors, available under the Open Database License`,
+    `(https://www.openstreetmap.org/copyright).`,
+    `Elevation data: Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,
+    ``,
+  ].join('\r\n');
+}
