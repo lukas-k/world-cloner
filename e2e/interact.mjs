@@ -2,7 +2,7 @@
 // Usage: node e2e/interact.mjs <url> [screenshotDir]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { browserName, launchBrowser } from './browser.mjs';
 
 const url = process.argv[2] ?? 'http://localhost:4173';
 const shots = process.argv[3] ?? 'e2e/shots';
@@ -13,7 +13,8 @@ const check = (name, ok, detail = '') => {
   if (!ok) failures.push(name);
 };
 
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await launchBrowser();
+console.log('browser:', browserName);
 const page = await (await browser.newContext({ viewport: { width: 1360, height: 860 } })).newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

@@ -99,6 +99,16 @@ export function MapView(props: Props) {
       style: 'https://tiles.openfreemap.org/styles/liberty',
       center: props.initialView.center,
       zoom: props.initialView.zoom,
+      // Start with the whole example area in view, also on a phone where the map is small.
+      ...(props.roi
+        ? {
+            bounds: [
+              [props.roi.west, props.roi.south],
+              [props.roi.east, props.roi.north],
+            ] as [[number, number], [number, number]],
+            fitBoundsOptions: { padding: 48, maxZoom: props.initialView.zoom },
+          }
+        : {}),
       maxPitch: 0,
       dragRotate: false,
       pitchWithRotate: false,

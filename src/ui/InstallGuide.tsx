@@ -11,6 +11,13 @@ function detectOs(): Os {
   return 'windows';
 }
 
+/** Phones and tablets: the page works there, the Java Edition of the game does not. */
+export function isHandheld(): boolean {
+  const ua = navigator.userAgent;
+  // iPads call themselves Macs; a Mac with a touch screen is an iPad.
+  return /Android|iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
 const SAVES: Record<Os, string> = {
   windows: '%APPDATA%\\.minecraft\\saves',
   mac: '~/Library/Application Support/minecraft/saves',

@@ -43,6 +43,10 @@ npm run e2e        # browser tests against `npm run preview` (needs Google Chrom
 
 `DETAIL=refuse node e2e/smoke.mjs <url>` (or `DETAIL=hang`) runs the browser
 test with the detailed map servers turning the page away or never answering.
+`BROWSER=firefox` or `BROWSER=webkit` runs the tests in those browsers
+(`npx playwright-core install firefox webkit` first), `PHONE=1` as a phone.
+`node e2e/large.mjs <url>` builds the largest world the app allows (2 km at
+1 m per block).
 
 Generate a world without the browser, same code path:
 
@@ -52,7 +56,7 @@ npm run generate -- 13.6447,47.5578,13.6547,47.5646 1 out "Hallstatt"
 ```
 
 `MAP_SOURCE=tiles` builds from the vector tiles only, `MAP_SOURCE=none` from
-terrain alone.
+terrain alone. `GAME_MODE=survival` makes a survival world.
 
 ### Checking a world in the real game
 

@@ -3,7 +3,7 @@ import { VERSION_NAME } from './gen/chunk';
 import type { GenerateResult } from './gen/generate';
 import { type Bbox, bboxAround, bboxSizeMeters, finestScaleFor, fitsScale, formatDistance, gridSize, MAX_BLOCKS, type Scale, SCALES } from './lib/geo';
 import { useBuilder } from './lib/useBuilder';
-import { InstallGuide } from './ui/InstallGuide';
+import { InstallGuide, isHandheld } from './ui/InstallGuide';
 import { type MapFocus, MapView } from './ui/MapView';
 import { nameOfPlace, type Place, PlaceSearch } from './ui/PlaceSearch';
 
@@ -58,6 +58,7 @@ export default function App() {
   const { state, build, reset } = useBuilder();
   const installRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [handheld] = useState(isHandheld);
 
   const finest = roi ? finestScaleFor(roi) : null;
   // The chosen detail, or the finest one the area allows if it is too big for that.
@@ -192,6 +193,12 @@ export default function App() {
               {done.result.stats.verticalMetersPerBlock > done.opts.scale * 1.05 && (
                 <p className="notice">
                   This area is taller than a Minecraft world. Heights are squeezed to {done.result.stats.verticalMetersPerBlock.toFixed(1)} m per block so the peaks fit.
+                </p>
+              )}
+              {handheld && (
+                <p className="notice">
+                  This world is for Minecraft: Java Edition, which runs on computers. It will not open in Minecraft on a phone or tablet. Download it here and send the file to your
+                  computer, or open this page there.
                 </p>
               )}
               <button type="button" className="btn btn-primary" onClick={download}>

@@ -28,6 +28,7 @@ const lap = (label: string) => {
   t = Date.now();
 };
 
+// GAME_MODE=survival makes a survival world (default: creative).
 // MAP_SOURCE=osm (default: OpenStreetMap, map tiles if that fails) | tiles | none
 const source = process.env.MAP_SOURCE ?? 'osm';
 const [elevation, osmLoaded, tilesLoaded] = await Promise.all([
@@ -44,7 +45,8 @@ const osm = osmLoaded;
 const tiles = osm ? null : tilesLoaded;
 lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.length} map tiles` : 'no map data'})`);
 
-const result = generateWorld({ bbox, scale, name, gameMode: 'creative' }, { elevation, osm, tiles });
+const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
+const result = generateWorld({ bbox, scale, name, gameMode }, { elevation, osm, tiles });
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
 
