@@ -267,6 +267,27 @@ kbd {
   appearance: none;
 }
 
+.search-row {
+  display: flex;
+  gap: 8px;
+}
+
+.search-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-row .search-go {
+  flex: none;
+  width: auto;
+  padding: 8px 14px;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.search-row .search-go:disabled {
+  box-shadow: 0 3px 0 var(--stone);
+}
+
 .search input::placeholder {
   color: #7d8a82;
 }
@@ -274,7 +295,7 @@ kbd {
 .search-results {
   position: absolute;
   z-index: 5;
-  top: calc(100% - 2px);
+  top: calc(100% + 4px);
   left: 0;
   right: 0;
   margin: 0;

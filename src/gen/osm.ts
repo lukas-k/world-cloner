@@ -44,13 +44,21 @@ export function buildQuery(bbox: Bbox, scale: number): string {
   return `[out:json][timeout:60][maxsize:1073741824][bbox:${box}];(${parts.join(';')};);out geom qt;`;
 }
 
-export async function fetchOsm(bbox: Bbox, scale: number, signal?: AbortSignal): Promise<OsmElement[]> {
+export interface OsmManners {
+  /** Servers not to ask: they turned this site away before. */
+  skip?: readonly string[];
+  /** Called when a server turns the request away for where it comes from, so it is not asked again. */
+  onRefused?: (endpoint: string) => void;
+}
+
+export async function fetchOsm(bbox: Bbox, scale: number, signal?: AbortSignal, manners: OsmManners = {}): Promise<OsmElement[]> {
   const body = `data=${encodeURIComponent(buildQuery(bbox, scale))}`;
   const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' };
   // Outside a browser there is no User-Agent, and the main server refuses requests without one.
   if (typeof navigator === 'undefined' || !navigator.userAgent || /^node/i.test(navigator.userAgent)) headers['User-Agent'] = 'world-cloner-cli/0.1';
   let lastError = 'no answer';
   for (const endpoint of ENDPOINTS) {
+    if (manners.skip?.includes(endpoint)) continue;
     // Each server gets a little longer than the query may run before the next one is tried.
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(), 75_000);
@@ -64,6 +72,7 @@ export async function fetchOsm(bbox: Bbox, scale: number, signal?: AbortSignal):
         signal: timeout.signal,
       });
       if (!res.ok) {
+        if (res.status === 403 || res.status === 406) manners.onRefused?.(endpoint);
         lastError = `server answered ${res.status}`;
         continue;
       }

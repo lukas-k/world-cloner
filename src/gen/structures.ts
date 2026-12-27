@@ -2,7 +2,7 @@
 import * as B from './blocks';
 import { type LineFeature, S } from './features';
 import { NO_WATER, type WorldModel } from './model';
-import { drawLine, polylineLength } from './raster';
+import { drawLine } from './raster';
 
 function deckBlock(cls: number): number {
   if (cls === S.ROAD) return B.GRAY_CONCRETE;
@@ -35,50 +35,170 @@ function walk(pts: Float32Array, w: number, h: number, visit: (x: number, z: num
 }
 
 /**
- * A bridge runs straight from the ground at one end to the ground at the
- * other. Where that line stays on the ground it is simply road; where the
- * ground or water falls away below it, it becomes a deck in the air.
+ * Bridges arrive in pieces: a long bridge is several ways in OpenStreetMap and
+ * is cut at every tile edge in map tiles. So heights are not worked out per
+ * piece. All pieces are drawn into one footprint; the places where a bridge
+ * really ends (no other piece carries on past it) are its anchors, at ground
+ * height; every cell of the footprint then takes its height from the anchors
+ * it can reach, weighted by how near they are. Between two anchors that is a
+ * straight ramp. Where the result stays on the ground it is simply road;
+ * where the ground or water falls away below it, it becomes a deck in the air.
  */
 export function buildBridges(m: WorldModel, bridges: LineFeature[]) {
+  if (bridges.length === 0) return;
   const { w, h, surf, ground, waterTop, bld } = m;
-  const endY = (px: number, pz: number) => {
-    const x = Math.min(w - 1, Math.max(0, Math.floor(px)));
-    const z = Math.min(h - 1, Math.max(0, Math.floor(pz)));
-    const i = z * w + x;
-    return waterTop[i] !== NO_WATER ? waterTop[i] + 2 : ground[i];
-  };
-  for (const b of bridges) {
-    const total = polylineLength(b.pts);
-    if (total === 0) continue;
-    const y0 = endY(b.pts[0], b.pts[1]);
-    const y1 = endY(b.pts[b.pts.length - 2], b.pts[b.pts.length - 1]);
-    const deck = new Map<number, number>();
-    drawLine(b.pts, b.width, w, h, (x, z, along) => {
-      const i = z * w + x;
-      if (bld[i] !== 0 || deck.has(i)) return;
-      let y = Math.round(y0 + ((y1 - y0) * along) / total);
-      if (waterTop[i] !== NO_WATER) {
-        y = Math.max(y, waterTop[i] + 2);
-      } else if (ground[i] >= y - 1) {
-        surf[i] = b.cls;
-        m.variant[i] = 0;
-        m.decor[i] = 0;
-        return;
-      }
-      deck.set(i, y);
-    });
-    const block = deckBlock(b.cls);
-    for (const [i, y] of deck) m.setVoxel(i % w, y, (i / w) | 0, block);
 
+  // Footprint: grid cell -> slot in the lists below.
+  const slot = new Map<number, number>();
+  const cellOf: number[] = [];
+  const clsOf: number[] = [];
+  /** The piece covering a cell, or -1 when several do. */
+  const pieceOf: number[] = [];
+  // Widest first, so a road keeps its surface where a footway shares the bridge.
+  const order = bridges.map((_, j) => j).sort((a, b) => bridges[b].width - bridges[a].width);
+  for (const j of order) {
+    const b = bridges[j];
+    drawLine(b.pts, b.width, w, h, (x, z) => {
+      const i = z * w + x;
+      const k = slot.get(i);
+      if (k === undefined) {
+        slot.set(i, cellOf.length);
+        cellOf.push(i);
+        clsOf.push(b.cls);
+        pieceOf.push(j);
+      } else if (pieceOf[k] !== j) {
+        pieceOf[k] = -1;
+      }
+    });
+  }
+  const count = cellOf.length;
+  if (count === 0) return;
+
+  const surfaceY = (i: number) => (waterTop[i] !== NO_WATER ? waterTop[i] + 2 : ground[i]);
+  const otherPieceAt = (px: number, pz: number, j: number) => {
+    const x = Math.floor(px);
+    const z = Math.floor(pz);
+    if (x < 0 || z < 0 || x >= w || z >= h) return false;
+    const k = slot.get(z * w + x);
+    return k !== undefined && pieceOf[k] !== j;
+  };
+
+  // Anchors: slot -> height.
+  const anchors = new Map<number, number>();
+  bridges.forEach((b, j) => {
+    const pts = b.pts;
+    const last = pts.length - 2;
+    if (last < 2) return;
+    let first = -1;
+    let final = -1;
+    walk(pts, w, h, (x, z) => {
+      const i = z * w + x;
+      if (first < 0) first = i;
+      final = i;
+    });
+    if (first < 0) return;
+    const consider = (cell: number, at: number, step: number) => {
+      const ex = pts[at];
+      const ez = pts[at + 1];
+      if (ex >= 0 && ez >= 0 && ex < w && ez < h) {
+        // Look a little past the end, the way the bridge was heading.
+        let from = at + step;
+        while (from >= 0 && from <= last && pts[from] === ex && pts[from + 1] === ez) from += step;
+        if (from >= 0 && from <= last) {
+          const dx = ex - pts[from];
+          const dz = ez - pts[from + 1];
+          const len = Math.hypot(dx, dz);
+          for (const reach of [b.width / 2 + 1.5, b.width + 1.5]) {
+            if (otherPieceAt(ex + (dx / len) * reach, ez + (dz / len) * reach, j)) return;
+          }
+        }
+      }
+      // An end beyond the edge of the map anchors where the bridge enters it.
+      const k = slot.get(cell);
+      if (k !== undefined) anchors.set(k, surfaceY(cell));
+    };
+    consider(first, 0, 2);
+    consider(final, last, -2);
+  });
+
+  // Spread each anchor's height over the cells it reaches.
+  const exact = new Int16Array(count).fill(NO_WATER);
+  const weight = new Float64Array(count);
+  const weighted = new Float64Array(count);
+  const seen = new Int32Array(count).fill(-1);
+  const dist = new Int32Array(count);
+  const queue = new Int32Array(count);
+  let round = 0;
+  for (const [start, y] of anchors) {
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    seen[start] = round;
+    dist[start] = 0;
+    while (head < tail) {
+      const k = queue[head++];
+      const d = dist[k];
+      if (d === 0) {
+        exact[k] = y;
+      } else {
+        weight[k] += 1 / d;
+        weighted[k] += y / d;
+      }
+      const i = cellOf[k];
+      const x = i % w;
+      const z = (i / w) | 0;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const nz = z + dz;
+          if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
+          const nk = slot.get(nz * w + nx);
+          if (nk === undefined || seen[nk] === round) continue;
+          seen[nk] = round;
+          dist[nk] = d + 1;
+          queue[tail++] = nk;
+        }
+      }
+    }
+    round++;
+  }
+
+  const deck = new Int16Array(count).fill(NO_WATER);
+  for (let k = 0; k < count; k++) {
+    const i = cellOf[k];
+    if (bld[i] !== 0) continue;
+    let y = exact[k] !== NO_WATER ? exact[k] : weight[k] > 0 ? Math.round(weighted[k] / weight[k]) : surfaceY(i);
+    if (waterTop[i] !== NO_WATER) {
+      y = Math.max(y, waterTop[i] + 2);
+    } else if (ground[i] >= y - 1) {
+      surf[i] = clsOf[k];
+      m.variant[i] = 0;
+      m.decor[i] = 0;
+      continue;
+    }
+    deck[k] = y;
+    m.setVoxel(i % w, y, (i / w) | 0, deckBlock(clsOf[k]));
+  }
+
+  const railed = new Uint8Array(count);
+  const pillared = new Uint8Array(count);
+  for (const b of bridges) {
     let nextPillar = 6;
     walk(b.pts, w, h, (x, z, along, eastWest) => {
       const i = z * w + x;
-      const y = deck.get(i);
-      if (y === undefined) return;
-      if (b.cls === S.RAIL && m.scale <= 2) m.setVoxel(x, y + 1, z, eastWest ? B.RAIL_EW : B.RAIL_NS);
+      const k = slot.get(i);
+      if (k === undefined || deck[k] === NO_WATER) return;
+      const y = deck[k];
+      if (b.cls === S.RAIL && clsOf[k] === S.RAIL && m.scale <= 2 && !railed[k]) {
+        railed[k] = 1;
+        m.setVoxel(x, y + 1, z, eastWest ? B.RAIL_EW : B.RAIL_NS);
+      }
       if (along >= nextPillar) {
         nextPillar = along + 12;
-        if (y - ground[i] >= 3) for (let py = ground[i] + 1; py < y; py++) m.setVoxel(x, py, z, B.STONE_BRICKS);
+        if (y - ground[i] >= 3 && !pillared[k]) {
+          pillared[k] = 1;
+          for (let py = ground[i] + 1; py < y; py++) m.setVoxel(x, py, z, B.STONE_BRICKS);
+        }
       }
     });
   }

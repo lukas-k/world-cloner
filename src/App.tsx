@@ -77,7 +77,7 @@ export default function App() {
           if (found) setName(found);
         })
         .catch(() => {});
-    }, 700);
+    }, 1200);
     return () => {
       clearTimeout(timer);
       abort.abort();
@@ -182,6 +182,12 @@ export default function App() {
               </p>
               {!done.result.stats.hasMapData && (
                 <p className="notice">The map servers did not answer, so this world has terrain only: no buildings, roads or water. Build it again in a minute to get them.</p>
+              )}
+              {done.result.stats.mapSource === 'tiles' && (
+                <p className="note">
+                  The detailed map server did not answer, so this world is built from the simpler base map: houses that touch are joined and single trees are missing. Building it
+                  again may get the full detail.
+                </p>
               )}
               {done.result.stats.verticalMetersPerBlock > done.opts.scale * 1.05 && (
                 <p className="notice">

@@ -8,6 +8,7 @@ import { unzipSync } from 'fflate';
 import { fetchElevation } from '../src/gen/elevation';
 import { generateWorld } from '../src/gen/generate';
 import { fetchOsm } from '../src/gen/osm';
+import { fetchTiles } from '../src/gen/tiles';
 import { gridSize, type Scale } from '../src/lib/geo';
 
 const [bboxArg, scaleArg = '1', outDir = 'out', name = 'Test World'] = process.argv.slice(2);
@@ -27,18 +28,23 @@ const lap = (label: string) => {
   t = Date.now();
 };
 
-const [elevation, osm] = await Promise.all([
+// MAP_SOURCE=osm (default: OpenStreetMap, map tiles if that fails) | tiles | none
+const source = process.env.MAP_SOURCE ?? 'osm';
+const [elevation, osmLoaded, tilesLoaded] = await Promise.all([
   fetchElevation(bbox, w, h, scale),
-  process.env.NO_OSM
-    ? null
-    : fetchOsm(bbox, scale).catch((err) => {
+  source === 'osm'
+    ? fetchOsm(bbox, scale).catch((err) => {
         console.warn(`OSM failed: ${err.message}`);
         return null;
-      }),
+      })
+    : null,
+  source === 'none' ? null : fetchTiles(bbox, scale),
 ]);
-lap(`fetched data (${osm ? osm.length : 'no'} OSM elements)`);
+const osm = osmLoaded;
+const tiles = osm ? null : tilesLoaded;
+lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.length} map tiles` : 'no map data'})`);
 
-const result = generateWorld({ bbox, scale, name, gameMode: 'creative' }, { elevation, osm });
+const result = generateWorld({ bbox, scale, name, gameMode: 'creative' }, { elevation, osm, tiles });
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
 

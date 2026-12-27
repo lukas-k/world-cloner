@@ -11,20 +11,25 @@ browser; there is no backend.
 
 ## How it works
 
-1. The app downloads elevation tiles (Mapzen terrain tiles on AWS) and
-   OpenStreetMap features (Overpass API) for the selected rectangle.
+1. The app downloads elevation tiles (Mapzen terrain tiles on AWS) and map
+   features for the selected rectangle from two places at once: detailed
+   OpenStreetMap data (Overpass API) and OpenFreeMap vector tiles. The detailed
+   data is used when it arrives within 12 seconds; otherwise the world is built
+   from the tiles, which are always there but coarser (see
+   [the limits](docs/feature-spec.md#limits-worth-knowing)).
 2. A web worker turns them into a grid of columns: ground height, surface,
    water level, building, decoration (`src/gen`).
 3. The columns are written as Anvil chunks and region files, with a `level.dat`
    whose overworld generates nothing outside the area, and zipped.
 
-| Path | What it holds |
-| --- | --- |
-| `src/gen/features.ts` | OpenStreetMap tags to roads, buildings, land cover |
-| `src/gen/terrain.ts` | Elevation cleanup, height fit, water, sea, default surface |
-| `src/gen/buildings.ts`, `vegetation.ts`, `structures.ts` | Things standing on the ground |
-| `src/gen/assemble.ts`, `chunk.ts`, `region.ts`, `nbt.ts`, `level.ts` | The Minecraft file formats |
-| `src/ui`, `src/App.tsx` | Map, area selection, panel, install guide |
+| Path                                                                 | What it holds                                              |
+| -------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `src/gen/features.ts`                                                | OpenStreetMap tags to roads, buildings, land cover         |
+| `src/gen/tiles.ts`                                                   | The same from vector tiles (OpenMapTiles layers)           |
+| `src/gen/terrain.ts`                                                 | Elevation cleanup, height fit, water, sea, default surface |
+| `src/gen/buildings.ts`, `vegetation.ts`, `structures.ts`             | Things standing on the ground                              |
+| `src/gen/assemble.ts`, `chunk.ts`, `region.ts`, `nbt.ts`, `level.ts` | The Minecraft file formats                                 |
+| `src/ui`, `src/App.tsx`                                              | Map, area selection, panel, install guide                  |
 
 ## Develop
 
@@ -36,12 +41,18 @@ npm run build      # type-check and production build
 npm run e2e        # browser tests against `npm run preview` (needs Google Chrome)
 ```
 
+`DETAIL=refuse node e2e/smoke.mjs <url>` (or `DETAIL=hang`) runs the browser
+test with the detailed map servers turning the page away or never answering.
+
 Generate a world without the browser, same code path:
 
 ```sh
 npm run generate -- 13.6447,47.5578,13.6547,47.5646 1 out "Hallstatt"
 #                   west,south,east,north           scale  dir  name
 ```
+
+`MAP_SOURCE=tiles` builds from the vector tiles only, `MAP_SOURCE=none` from
+terrain alone.
 
 ### Checking a world in the real game
 
@@ -60,6 +71,9 @@ Worlds from this code were checked this way on 1.18.2, 1.21.11 and 26.4.1.
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL)
 - Elevation: [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
-- Base map: [OpenFreeMap](https://openfreemap.org), search: [Photon](https://photon.komoot.io)
+- Base map and vector tiles: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org)
+- Search: [Nominatim](https://nominatim.org) on openstreetmap.org, used within its
+  [usage policy](https://operations.osmfoundation.org/policies/nominatim/): searches run
+  when asked for, never while typing, at most one request a second
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

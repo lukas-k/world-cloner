@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 
 export interface Place {
   label: string;
@@ -8,22 +8,43 @@ export interface Place {
   bounds?: [number, number, number, number];
 }
 
-interface PhotonFeature {
-  geometry: { coordinates: [number, number] };
-  properties: { name?: string; street?: string; housenumber?: string; city?: string; state?: string; country?: string; extent?: [number, number, number, number] };
+// Place search by OpenStreetMap's Nominatim. Its usage policy allows one
+// request a second and no search-as-you-type, so a search runs only when the
+// user asks for one.
+const NOMINATIM = 'https://nominatim.openstreetmap.org';
+const MIN_GAP_MS = 1100;
+let lastRequest = 0;
+
+/** Space requests out, whichever part of the page makes them. */
+async function politely<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+  const wait = Math.max(0, lastRequest + MIN_GAP_MS - Date.now());
+  lastRequest = Date.now() + wait;
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  signal.throwIfAborted();
+  return run();
+}
+
+interface NominatimPlace {
+  name?: string;
+  display_name: string;
+  lat: string;
+  lon: string;
+  /** south, north, west, east */
+  boundingbox?: [string, string, string, string];
 }
 
 async function searchPlaces(query: string, signal: AbortSignal): Promise<Place[]> {
-  const res = await fetch(`https://photon.komoot.io/api/?limit=6&lang=en&q=${encodeURIComponent(query)}`, { signal });
+  const res = await politely(signal, () => fetch(`${NOMINATIM}/search?format=jsonv2&limit=6&accept-language=en&q=${encodeURIComponent(query)}`, { signal }));
   if (!res.ok) throw new Error('search failed');
-  const json = (await res.json()) as { features: PhotonFeature[] };
-  return json.features.map((f) => {
-    const p = f.properties;
-    const label = p.name ?? [p.street, p.housenumber].filter(Boolean).join(' ') ?? 'Unnamed place';
-    const detail = [p.city !== label ? p.city : undefined, p.state, p.country].filter(Boolean).join(', ');
-    // Photon gives extents as west, north, east, south.
-    const e = p.extent;
-    return { label: label || 'Unnamed place', detail, center: f.geometry.coordinates, bounds: e ? [e[0], e[3], e[2], e[1]] : undefined };
+  const found = (await res.json()) as NominatimPlace[];
+  return found.map((p) => {
+    const parts = p.display_name.split(', ');
+    const label = p.name || parts[0] || 'Unnamed place';
+    const rest = parts[0] === label ? parts.slice(1) : parts;
+    // Town, region, country is plenty to tell places apart.
+    const detail = rest.length > 3 ? [rest[0], ...rest.slice(-2)].join(', ') : rest.join(', ');
+    const b = p.boundingbox?.map(Number);
+    return { label, detail, center: [Number(p.lon), Number(p.lat)], bounds: b && b.every(Number.isFinite) ? [b[2], b[0], b[3], b[1]] : undefined };
   });
 }
 
@@ -32,81 +53,86 @@ export function PlaceSearch({ onPick, disabled }: { onPick: (place: Place) => vo
   const [places, setPlaces] = useState<Place[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [status, setStatus] = useState<'idle' | 'empty' | 'failed'>('idle');
+  const [status, setStatus] = useState<'idle' | 'searching' | 'empty' | 'failed'>('idle');
   const listId = useId();
-  const skipNext = useRef(false);
-
-  useEffect(() => {
-    if (skipNext.current) {
-      skipNext.current = false;
-      return;
-    }
-    const q = query.trim();
-    if (q.length < 3) {
-      setPlaces([]);
-      setStatus('idle');
-      return;
-    }
-    const abort = new AbortController();
-    const timer = setTimeout(() => {
-      searchPlaces(q, abort.signal)
-        .then((found) => {
-          setPlaces(found);
-          setActive(0);
-          setOpen(true);
-          setStatus(found.length ? 'idle' : 'empty');
-        })
-        .catch(() => {
-          if (!abort.signal.aborted) setStatus('failed');
-        });
-    }, 280);
-    return () => {
-      clearTimeout(timer);
-      abort.abort();
-    };
-  }, [query]);
+  const running = useRef<AbortController | null>(null);
+  /** The query the listed places belong to. */
+  const listedFor = useRef('');
 
   const pick = (place: Place) => {
-    skipNext.current = true;
     setQuery(place.label);
+    listedFor.current = place.label;
     setOpen(false);
     onPick(place);
   };
 
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const q = query.trim();
+    if (q.length < 2) return;
+    // Enter on a list that is already showing picks from it.
+    if (open && places.length > 0 && listedFor.current === q) {
+      pick(places[active]);
+      return;
+    }
+    running.current?.abort();
+    const abort = new AbortController();
+    running.current = abort;
+    setStatus('searching');
+    searchPlaces(q, abort.signal)
+      .then((found) => {
+        listedFor.current = q;
+        setPlaces(found);
+        setActive(0);
+        setOpen(true);
+        setStatus(found.length ? 'idle' : 'empty');
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setStatus('failed');
+      });
+  };
+
+  const listed = open && places.length > 0;
   return (
-    <div className="search">
-      <input
-        type="search"
-        role="combobox"
-        aria-expanded={open && places.length > 0}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-label="Search for a place"
-        placeholder="City, address, mountain, lake"
-        value={query}
-        disabled={disabled}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(e) => setQuery(e.target.value)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setOpen(true);
-            setActive((a) => Math.min(places.length - 1, a + 1));
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setActive((a) => Math.max(0, a - 1));
-          } else if (e.key === 'Enter' && places[active]) {
-            e.preventDefault();
-            pick(places[active]);
-          } else if (e.key === 'Escape') {
+    <form className="search" role="search" onSubmit={submit}>
+      <div className="search-row">
+        <input
+          type="search"
+          role="combobox"
+          aria-expanded={listed}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-label="Search for a place"
+          placeholder="City, address, mountain, lake"
+          value={query}
+          disabled={disabled}
+          autoComplete="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          onChange={(e) => {
+            setQuery(e.target.value);
             setOpen(false);
-          }
-        }}
-      />
-      {open && places.length > 0 && (
+            if (status !== 'searching') setStatus('idle');
+          }}
+          onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' && places.length > 0) {
+              e.preventDefault();
+              setOpen(true);
+              setActive((a) => Math.min(places.length - 1, a + 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActive((a) => Math.max(0, a - 1));
+            } else if (e.key === 'Escape') {
+              setOpen(false);
+            }
+          }}
+        />
+        <button type="submit" className="btn btn-secondary search-go" disabled={disabled || status === 'searching' || query.trim().length < 2}>
+          {status === 'searching' ? 'Searching' : 'Search'}
+        </button>
+      </div>
+      {listed && (
         <ul className="search-results" id={listId} role="listbox">
           {places.map((place, i) => (
             <li
@@ -128,15 +154,15 @@ export function PlaceSearch({ onPick, disabled }: { onPick: (place: Place) => vo
       )}
       {status === 'empty' && <p className="note">No place found for that. Try a different spelling or a nearby town.</p>}
       {status === 'failed' && <p className="note">Search is not answering. You can still move the map by hand.</p>}
-    </div>
+    </form>
   );
 }
 
 /** Best short name for whatever is at a coordinate, for naming the world. */
 export async function nameOfPlace(lng: number, lat: number, signal: AbortSignal): Promise<string | null> {
-  const res = await fetch(`https://photon.komoot.io/reverse?lang=en&lon=${lng.toFixed(5)}&lat=${lat.toFixed(5)}`, { signal });
+  const res = await politely(signal, () => fetch(`${NOMINATIM}/reverse?format=jsonv2&zoom=12&accept-language=en&lon=${lng.toFixed(4)}&lat=${lat.toFixed(4)}`, { signal }));
   if (!res.ok) return null;
-  const json = (await res.json()) as { features: { properties: { city?: string; name?: string; county?: string; state?: string } }[] };
-  const p = json.features[0]?.properties;
-  return p ? (p.city ?? p.name ?? p.county ?? p.state ?? null) : null;
+  const json = (await res.json()) as { name?: string; address?: Record<string, string> };
+  const a = json.address ?? {};
+  return a.city ?? a.town ?? a.village ?? a.hamlet ?? a.municipality ?? (json.name || null) ?? a.county ?? a.state ?? null;
 }

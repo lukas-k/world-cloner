@@ -5,3 +5,4 @@ dist
 out
 *.local
 e2e/shots
+.env*

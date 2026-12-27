@@ -12,6 +12,7 @@ import { buildLevelDat } from './level';
 import { NO_WATER, WorldModel } from './model';
 import { buildBridges, layRails, levelPiers } from './structures';
 import { applyHeights, despike, fillDefaultSurface, fitVertical, paintSurface, shapeWater, smooth } from './terrain';
+import { parseTiles, type RawTile } from './tiles';
 import { plantTrees, scatterDecor } from './vegetation';
 
 export interface GenerateOptions {
@@ -24,9 +25,14 @@ export interface GenerateOptions {
 export interface GenerateInputs {
   /** Elevation in metres per grid cell, row by row from the north-west corner. */
   elevation: Float32Array;
-  /** OpenStreetMap elements, or null when the map data could not be loaded. */
+  /** OpenStreetMap elements, the detailed source; null when they could not be loaded. */
   osm: OsmElement[] | null;
+  /** Map tiles, used when there are no OpenStreetMap elements. */
+  tiles?: RawTile[] | null;
 }
+
+/** Where the buildings, roads and land cover came from. */
+export type MapSource = 'osm' | 'tiles' | 'none';
 
 export interface WorldStats {
   widthBlocks: number;
@@ -40,6 +46,7 @@ export interface WorldStats {
   /** Metres of real height per block; larger than the scale when heights had to be squeezed. */
   verticalMetersPerBlock: number;
   hasMapData: boolean;
+  mapSource: MapSource;
   spawn: { x: number; y: number; z: number };
 }
 
@@ -80,7 +87,9 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   despike(m.elev, w, h, scale);
   smooth(m.elev, w, h, scale === 1 ? 3 : scale === 2 ? 2 : 1, 2);
 
-  const features = parseOsm(inputs.osm ?? [], { bbox, w, h, scale });
+  const grid = { bbox, w, h, scale };
+  const mapSource: MapSource = inputs.osm ? 'osm' : inputs.tiles ? 'tiles' : 'none';
+  const features = inputs.osm ? parseOsm(inputs.osm, grid) : inputs.tiles ? parseTiles(inputs.tiles, grid) : parseOsm([], grid);
   paintSurface(m, features);
   const fit = fitVertical(m, scale <= 2 ? tallestBuilding(features.buildings, scale) : 0);
   applyHeights(m, fit);
@@ -152,7 +161,8 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       minElevation: fit.minElevation,
       maxElevation: fit.maxElevation,
       verticalMetersPerBlock: fit.metersPerBlock,
-      hasMapData: inputs.osm !== null,
+      hasMapData: mapSource !== 'none',
+      mapSource,
       spawn,
     },
     probes,
@@ -264,7 +274,7 @@ function readme(opts: GenerateOptions, w: number, h: number): string {
     `2. Start Minecraft: Java Edition, choose Singleplayer and open the world.`,
     ``,
     `Map data (c) OpenStreetMap contributors, available under the Open Database License`,
-    `(https://www.openstreetmap.org/copyright).`,
+    `(https://www.openstreetmap.org/copyright). Map tiles: OpenFreeMap, (c) OpenMapTiles.`,
     `Elevation data: Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,
     ``,
   ].join('\r\n');

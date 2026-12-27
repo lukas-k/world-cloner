@@ -61,7 +61,8 @@ export interface LineFeature {
   variant: number;
 }
 
-export type BuildingKind = 'house' | 'apartments' | 'commercial' | 'industrial' | 'civic' | 'small' | 'roof' | 'generic';
+/** 'auto' means the source does not say; the kind is then guessed from size and height (heightM 0 = unknown as well). */
+export type BuildingKind = 'house' | 'apartments' | 'commercial' | 'industrial' | 'civic' | 'small' | 'roof' | 'generic' | 'auto';
 
 export interface BuildingFeature {
   id: number;
@@ -70,6 +71,11 @@ export interface BuildingFeature {
   heightM: number;
   /** From roof:shape; undefined when untagged. */
   flatRoof: boolean | undefined;
+  /**
+   * Set when a feature is not one building but every building of one height in
+   * a map tile. Touching cells of equal height are then joined into buildings.
+   */
+  merge?: boolean;
 }
 
 export interface Features {
@@ -247,6 +253,7 @@ const DEFAULT_HEIGHT_M: Record<BuildingKind, number> = {
   small: 3,
   roof: 4,
   generic: 8,
+  auto: 6,
 };
 
 function buildingHeight(tags: Record<string, string>, kind: BuildingKind, id: number): number {

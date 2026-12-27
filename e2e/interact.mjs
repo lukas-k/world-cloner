@@ -28,6 +28,7 @@ check('starts with an example area', (await badge()) === '760 × 760 blocks', aw
 
 // Search and jump.
 await page.getByRole('combobox').fill('Lindau Bodensee');
+await page.keyboard.press('Enter');
 await page.waitForSelector('.search-results li', { timeout: 15000 });
 await page.keyboard.press('Enter');
 await page.waitForTimeout(2500);

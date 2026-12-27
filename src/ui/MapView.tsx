@@ -336,8 +336,11 @@ export function MapView(props: Props) {
     const map = mapRef.current;
     const focus = props.focus;
     if (!map || !focus) return;
-    if (focus.bounds) {
-      const [w, s, e, n] = focus.bounds;
+    // A village or a lake is shown whole. A whole municipality or country is
+    // not: the area dropped on it would be a speck, so go to its middle instead.
+    const [w, s, e, n] = focus.bounds ?? [0, 0, 0, 0];
+    const compact = focus.bounds !== undefined && (n - s) * 111_000 < 5000 && (e - w) * 111_000 * Math.cos((focus.center[1] * Math.PI) / 180) < 5000;
+    if (compact) {
       map.fitBounds(
         [
           [w, s],
@@ -346,7 +349,7 @@ export function MapView(props: Props) {
         { padding: 60, maxZoom: 16, duration: 900 },
       );
     } else {
-      map.flyTo({ center: focus.center, zoom: 15, duration: 900 });
+      map.flyTo({ center: focus.center, zoom: focus.bounds ? 13.5 : 15, duration: 900 });
     }
     // Only a new key moves the map.
     // eslint-disable-next-line react-hooks/exhaustive-deps

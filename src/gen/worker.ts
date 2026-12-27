@@ -4,38 +4,58 @@ import { gridSize } from '../lib/geo';
 import { fetchElevation } from './elevation';
 import { generateWorld, type GenerateOptions, type GenerateResult } from './generate';
 import { fetchOsm } from './osm';
+import { fetchTiles } from './tiles';
 
-export type WorkerRequest = { type: 'build'; opts: GenerateOptions };
-export type WorkerMessage = { type: 'progress'; stage: string; fraction: number } | { type: 'done'; result: GenerateResult } | { type: 'error'; message: string };
+export type WorkerRequest = { type: 'build'; opts: GenerateOptions; skipServers?: string[] };
+export type WorkerMessage =
+  { type: 'progress'; stage: string; fraction: number } | { type: 'refused'; server: string } | { type: 'done'; result: GenerateResult } | { type: 'error'; message: string };
 
 const post = (message: WorkerMessage, transfer: Transferable[] = []) => (self as DedicatedWorkerGlobalScope).postMessage(message, transfer);
 
 /** Share of the progress bar given to downloading. */
 const LOADING = 0.3;
+/**
+ * How long the detailed map data may take. The public OpenStreetMap query
+ * servers are shared and sometimes busy; map tiles are always there, so after
+ * this long the world is built from those instead.
+ */
+const DETAIL_PATIENCE_MS = 12_000;
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-  const { opts } = event.data;
+  const { opts, skipServers } = event.data;
   try {
     const { w, h } = gridSize(opts.bbox, opts.scale);
+    const started = Date.now();
     let terrain = 0;
-    let mapData = 0;
-    const report = () => post({ type: 'progress', stage: 'Loading terrain and map data', fraction: LOADING * (terrain * 0.5 + mapData * 0.5) });
+    let tileShare = 0;
+    let detail = 0;
+    const report = (stage = 'Loading terrain and map data') => post({ type: 'progress', stage, fraction: LOADING * (terrain * 0.5 + tileShare * 0.3 + detail * 0.2) });
     report();
-    const [elevation, osm] = await Promise.all([
+    const giveUp = new AbortController();
+    const osmLoading = fetchOsm(opts.bbox, opts.scale, giveUp.signal, { skip: skipServers, onRefused: (server) => post({ type: 'refused', server }) })
+      .catch(() => null)
+      .then((elements) => {
+        detail = 1;
+        return elements;
+      });
+    const [elevation, tiles] = await Promise.all([
       fetchElevation(opts.bbox, w, h, opts.scale, (f) => {
         terrain = f;
         report();
       }),
-      // A world without map data is still worth having; the result says so.
-      fetchOsm(opts.bbox, opts.scale)
-        .catch(() => null)
-        .then((elements) => {
-          mapData = 1;
-          report();
-          return elements;
-        }),
+      fetchTiles(opts.bbox, opts.scale, (f) => {
+        tileShare = f;
+        report();
+      }).catch(() => null),
     ]);
-    const result = generateWorld(opts, { elevation, osm }, (stage, fraction) => {
+    tileShare = 1;
+    if (!detail) report('Loading map details');
+    // With tiles in hand the details get a deadline; without, they are all there is.
+    const patience = new Promise<null>((resolve) => setTimeout(resolve, tiles ? Math.max(0, started + DETAIL_PATIENCE_MS - Date.now()) : 240_000, null));
+    const osm = await Promise.race([osmLoading, patience]);
+    giveUp.abort();
+    // A world without any map data is still worth having; the result says so.
+    const result = generateWorld(opts, { elevation, osm, tiles }, (stage, fraction) => {
       post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
     });
     post({ type: 'done', result }, [result.zip.buffer as ArrayBuffer, result.preview.rgba.buffer as ArrayBuffer]);
