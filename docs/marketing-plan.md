@@ -76,7 +76,7 @@ pages on an own domain, so worlds built on the site get their full detail back.
 | Posting the same text in many subreddits                          | 2     | 1      | Reddit removes it as spam and the account with it.                                                                                     |
 | Several accounts, bought views or votes, asking friends to upvote | 0     | 1      | Against every platform's rules, and it would make the number meaningless.                                                              |
 | Accounts or comments that hide who made the tool                  | 0     | 1      | Dishonest, and communities notice. Every post says "I made this".                                                                      |
-| Influencer outreach                                               | 3     | 4      | Worth it once there is a version that survives a YouTuber's first five minutes. Not before the roofs are better.                       |
+| Influencer outreach                                               | 3     | 4      | Worth it once a world has been walked through in the real game and the first comments are in.                                          |
 | Newsletter, blog, press kit                                       | 1     | 3      | Nothing to tell twice yet.                                                                                                             |
 
 ## Order

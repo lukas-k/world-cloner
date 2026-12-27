@@ -22,7 +22,7 @@ does not work without it.
 | Example area on first load                                   | 4     | 1    | One click to a first result; shows what a selection looks like.                                                                                      |
 | Live size readout in blocks, chunk grid                      | 4     | 1    | Tells the user how big the world will be before they wait for it.                                                                                    |
 | Real terrain from elevation data                             | 5     | 3    | Without it every place is a flat plate.                                                                                                              |
-| Buildings with height, walls, windows, flat or pitched roofs | 5     | 3    | Buildings are how people recognise a place.                                                                                                          |
+| Buildings with height, walls, windows, flat or gabled roofs  | 5     | 3    | Buildings are how people recognise a place.                                                                                                          |
 | Roads, paths, rails, bridges                                 | 5     | 3    | The skeleton of any town; bridges keep rivers from being dammed.                                                                                     |
 | Rivers, lakes, sea                                           | 5     | 4    | Water defines most places people pick (coasts, river towns, lakes).                                                                                  |
 | Forests, parks, fields, single trees                         | 4     | 2    | Cheap, and turns grey-green plates into landscape.                                                                                                   |
@@ -64,6 +64,10 @@ does not work without it.
 - Buildings are drawn at 1 m and 2 m per block. At 5 m and 10 m towns become a texture.
 - Elevation data is 10 to 30 m resolution in most of the world. In downtowns with
   very tall buildings the ground can be bumpy, because the survey saw roofs.
+- Houses get a gabled roof of stair blocks with the ridge along their length; wide
+  ones a shallower roof of slabs. The ridge follows the grid, so a house standing at an
+  angle has a stepped ridge, and the real roof shape (hipped, mansard, a spire) is not
+  known.
 - Map data is OpenStreetMap: a place is as detailed as its mappers made it.
 - When the detailed map server does not answer in 12 seconds the world is built from
   vector tiles instead, and the result says so. Such a world has no single trees or

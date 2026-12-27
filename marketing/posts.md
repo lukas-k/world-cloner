@@ -50,8 +50,8 @@ is Hallstatt, Austria, straight from map data
 >
 > Link: https://worldcloner.app
 >
-> Tell me what your home town looks like. The weak spots I know of are roofs
-> and bridges.
+> Tell me what your home town looks like. The weak spots I know of are houses
+> standing at an angle to the grid, and bridges.
 
 ### Map people (r/openstreetmap)
 
@@ -175,8 +175,8 @@ browser)
 > elevation tiles around Manhattan, and bridges that are split into several
 > ways.
 >
-> Limits: houses are generic shells on real footprints; roofs are a distance
-> transform, so everything is hipped; bridges ramp straight from bank to bank.
+> Limits: houses are generic shells on real footprints; every pitched roof is
+> a gable along the longer grid axis; bridges ramp straight from bank to bank.
 > 2048 blocks per side at most.
 
 ---

@@ -1,5 +1,7 @@
 import { unzipSync, unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { BLOCKS } from '../src/gen/blocks';
+import { placeBuildings, ROOF_SHAPE, roofAt, writeBuildingColumn } from '../src/gen/buildings';
 import { buildQuery } from '../src/gen/osm';
 import { type OsmElement, parseOsm, S } from '../src/gen/features';
 import { generateWorld, safeFolderName } from '../src/gen/generate';
@@ -342,5 +344,89 @@ describe('despike', () => {
     const before = peak.slice();
     despike(peak, w, h, 1);
     expect(Array.from(peak)).toEqual(Array.from(before));
+  });
+});
+
+describe('pitched roofs', () => {
+  /** One house on flat ground; returns the model and a reader for the blocks of a column. */
+  function house(rings: number[][], w = 40, h = 40) {
+    const m = new WorldModel(w, h, 1);
+    m.ground.fill(70);
+    const placed = placeBuildings(m, [{ id: 7, rings: rings.map((r) => new Float32Array(r)), kind: 'house', heightM: 6, flatRoof: false }]);
+    expect(placed).toBe(1);
+    const column = (x: number, z: number) => {
+      const blocks = new Map<number, string>();
+      const props = new Map<number, Record<string, string> | undefined>();
+      const top = writeBuildingColumn(m, x, z, (y, id) => {
+        blocks.set(y, BLOCKS[id].name);
+        props.set(y, BLOCKS[id].props);
+      });
+      return { top, name: blocks.get(top)!, props: props.get(top), blocks };
+    };
+    return { m, column };
+  }
+  const box = (x0: number, z0: number, x1: number, z1: number) => [x0, z0, x1, z0, x1, z1, x0, z1, x0, z0];
+
+  it('puts a gable over a house: stairs up both long sides, a ridge along its length, walls closing the ends', () => {
+    // 14 long (x 10..23), 9 wide (z 10..18): the ridge runs east-west along z = 14.
+    const { m, column } = house([box(10, 10, 24, 19)]);
+    const eaveNorth = column(15, 10);
+    const eaveSouth = column(15, 18);
+    const ridge = column(15, 14);
+    // Walls are 6 high on ground 70, so the eaves sit at 77.
+    expect(eaveNorth.top).toBe(77);
+    expect(eaveNorth.name).toMatch(/_stairs$/);
+    expect(eaveNorth.props?.facing).toBe('south');
+    expect(eaveSouth.props?.facing).toBe('north');
+    expect(column(15, 12).top).toBe(79);
+    expect(ridge.top).toBe(81);
+    expect(ridge.name).toMatch(/_slab$/);
+    // The same height all along the ridge, including over the end wall.
+    for (let x = 10; x <= 23; x++) expect(column(x, 14).top).toBe(81);
+    // The end wall is filled up to the underside of the roof; a wall under the eaves is not.
+    const gable = column(10, 14);
+    for (let y = 71; y < 81; y++) expect(gable.blocks.has(y)).toBe(true);
+    expect(gable.blocks.get(80)).not.toMatch(/_stairs$|_slab$/);
+    expect(roofAt(m, 14 * m.w + 15)).toEqual({ level: 4, shape: ROOF_SHAPE.SLAB });
+  });
+
+  it('turns the ridge with the house', () => {
+    // 9 wide in x, 14 long in z: now the roof climbs from west and east.
+    const { column } = house([box(10, 10, 19, 24)]);
+    expect(column(10, 15).props?.facing).toBe('east');
+    expect(column(18, 15).props?.facing).toBe('west');
+    expect(column(14, 15).top).toBe(81);
+  });
+
+  it('gives wide houses a shallower roof of slabs instead of a flat top', () => {
+    // 20 wide: at one block per cell the ridge would be 10 up; with slabs it is 5.
+    const { column } = house([box(5, 5, 35, 25)]);
+    expect(column(20, 5).name).toMatch(/_slab$/);
+    expect(column(20, 6).name).not.toMatch(/_slab$|_stairs$/);
+    expect(column(20, 7).top).toBe(column(20, 5).top + 1);
+    const ridge = column(20, 14).top;
+    expect(ridge - column(20, 5).top).toBeLessThanOrEqual(5);
+    // It keeps rising to the middle: no plateau.
+    expect(column(20, 12).top).toBeLessThan(ridge + 1);
+    expect(column(20, 10).top).toBeLessThan(column(20, 14).top);
+  });
+
+  it('leaves no holes where the wings of an L-shaped house meet', () => {
+    const { m } = house([[5, 5, 30, 5, 30, 14, 14, 14, 14, 30, 5, 30, 5, 5]]);
+    let cells = 0;
+    for (let z = 0; z < m.h; z++) {
+      for (let x = 0; x < m.w; x++) {
+        const i = z * m.w + x;
+        if (m.bld[i] === 0) continue;
+        cells++;
+        for (const j of [i + 1, i + m.w]) {
+          if (m.bld[j] !== 0) expect(Math.abs(roofAt(m, i).level - roofAt(m, j).level)).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+    expect(cells).toBeGreaterThan(300);
+    // Each wing has its own ridge: the east wing's runs east-west, the south wing's north-south.
+    expect(roofAt(m, 5 * m.w + 22).shape).toBe(ROOF_SHAPE.SOUTH);
+    expect(roofAt(m, 22 * m.w + 5).shape).toBe(ROOF_SHAPE.EAST);
   });
 });

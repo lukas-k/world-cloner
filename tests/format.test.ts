@@ -81,8 +81,10 @@ describe('chunk', () => {
       const decoded = decodeSection(sections[s]);
       for (let i = 0; i < 4096; i++) expect(decoded[i]).toBe(BLOCKS[blocks[s * 4096 + i]].name);
     }
-    // 60-odd block types need 6 bits: 10 entries per long, 410 longs.
-    expect(((sections[2].block_states as Compound).data as BigInt64Array).length).toBe(Math.ceil(4096 / Math.floor(64 / 6)));
+    // About a hundred block types need 7 bits: 9 entries per long (none spans two), 456 longs.
+    const bits = Math.max(4, Math.ceil(Math.log2(BLOCKS.length)));
+    expect(bits).toBe(7);
+    expect(((sections[2].block_states as Compound).data as BigInt64Array).length).toBe(Math.ceil(4096 / Math.floor(64 / bits)));
     expect((sections[2].biomes as Compound).palette).toEqual(['minecraft:plains']);
   });
 

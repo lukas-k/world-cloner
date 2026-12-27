@@ -78,6 +78,35 @@ export const RAIL_NS = def('rail', 0x6f6a60, { shape: 'north_south' });
 export const RAIL_EW = def('rail', 0x6f6a60, { shape: 'east_west' });
 export const COBBLESTONE = def('cobblestone', 0x7b7b7b);
 
+export const GRANITE = def('granite', 0x956755);
+export const ACACIA_PLANKS = def('acacia_planks', 0xa85a32);
+export const DARK_OAK_PLANKS = def('dark_oak_planks', 0x432b14);
+export const NETHER_BRICKS = def('nether_bricks', 0x2d1719);
+
+/** A roofing material: the full block, its stairs rising towards north, east, south and west, and its lower slab. */
+export interface RoofSet {
+  block: number;
+  stairs: [number, number, number, number];
+  slab: number;
+}
+
+function roofSet(block: number, base: string): RoofSet {
+  const color = defs[block].color;
+  const stairs = ['north', 'east', 'south', 'west'].map((facing) => def(`${base}_stairs`, color, { facing, half: 'bottom', shape: 'straight', waterlogged: 'false' }));
+  return { block, stairs: stairs as RoofSet['stairs'], slab: def(`${base}_slab`, color, { type: 'bottom', waterlogged: 'false' }) };
+}
+
+/** Clay tile reds and oranges, weathered browns and slate. */
+export const ROOF_SETS: readonly RoofSet[] = [
+  roofSet(BRICKS, 'brick'),
+  roofSet(RED_NETHER_BRICKS, 'red_nether_brick'),
+  roofSet(ACACIA_PLANKS, 'acacia'),
+  roofSet(GRANITE, 'granite'),
+  roofSet(DARK_OAK_PLANKS, 'dark_oak'),
+  roofSet(NETHER_BRICKS, 'nether_brick'),
+  roofSet(DEEPSLATE_TILES, 'deepslate_tile'),
+];
+
 export const BLOCKS: readonly BlockDef[] = defs;
 export const BLOCK_COUNT = defs.length;
 

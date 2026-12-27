@@ -144,6 +144,16 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     probes.push({ x: m.originX + x, y: assembled.topY[i], z: m.originZ + z, block: BLOCKS[assembled.topId[i]].name });
     probes.push({ x: m.originX + x, y: -64, z: m.originZ + z, block: 'minecraft:bedrock' });
   }
+  // One roof stair and one roof slab, with the state that matters, when the world has pitched roofs.
+  for (const [suffix, key] of [
+    ['_stairs', 'facing'],
+    ['_slab', 'type'],
+  ]) {
+    const i = assembled.topId.findIndex((id, cell) => m.bld[cell] !== 0 && BLOCKS[id].name.endsWith(suffix));
+    if (i < 0) continue;
+    const block = BLOCKS[assembled.topId[i]];
+    probes.push({ x: m.originX + (i % w), y: assembled.topY[i], z: m.originZ + ((i / w) | 0), block: `${block.name}[${key}=${block.props?.[key]}]` });
+  }
   progress('Done', 1);
 
   return {

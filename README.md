@@ -71,6 +71,17 @@ python3 scripts/verify-server.py --accept-eula server.jar /path/to/java out
 
 Worlds from this code were checked this way on 1.18.2, 1.21.11 and 26.4.1.
 
+### Pictures and video
+
+The 3D pictures in `marketing/media` and the link preview `public/og.jpg` are
+renders of generated worlds. To make them again after the look of worlds has
+changed: generate the worlds, render them with
+[BlueMap](https://bluemap.bluecolored.de) (`ignore-missing-light-data: true`
+and `ambient-light: 1` in its map settings, because the worlds carry no light
+data), start its web server, then use `scripts/media/shot.mjs` for stills,
+`orbit.mjs` and `flow.mjs` for the two halves of the video and `compose.py` to
+put everything together. Each script says at its top how to call it.
+
 ## Data and credits
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL)
