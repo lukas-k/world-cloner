@@ -575,12 +575,12 @@ kbd {
 
 .preview {
   display: block;
-  width: 100%;
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+  height: auto;
   max-height: 300px;
-  object-fit: contain;
-  object-position: left top;
   image-rendering: pixelated;
-  background: var(--ink);
   border: 2px solid var(--ink);
 }
 
