@@ -6,6 +6,10 @@ Draw an area on a map and download it as a Minecraft: Java Edition world, with
 real terrain, buildings, roads, water and trees. Everything is generated in the
 browser; there is no backend.
 
+**Try it: https://minecraft-world-cloner.vercel.app**
+
+![Hallstatt, Austria, as a generated world: block houses with gabled roofs on a lake shore under a forested mountain](marketing/media/hallstatt-3d.jpg)
+
 - **What is in and what is not:** [docs/feature-spec.md](docs/feature-spec.md)
 - **Opens in:** Minecraft: Java Edition 1.18.2 and newer (the game upgrades the world on first open)
 
@@ -90,5 +94,7 @@ put everything together. Each script says at its top how to call it.
 - Search: [Nominatim](https://nominatim.org) on openstreetmap.org, used within its
   [usage policy](https://operations.osmfoundation.org/policies/nominatim/): searches run
   when asked for, never while typing, at most one request a second
+
+The code is under the [MIT licence](LICENSE).
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

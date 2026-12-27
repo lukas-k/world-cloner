@@ -84,7 +84,6 @@ pages on an own domain, so worlds built on the site get their full detail back.
 1. Before anything is posted:
    - buy the domain, point it at the site, check that worlds get full detail;
    - open one generated world in the real game once (two minutes, see README);
-   - decide whether the source code becomes public (see below).
 2. Day 1, a Tuesday to Thursday, early afternoon European time: Planet
    Minecraft projects, YouTube videos, Mastodon post. These are slow burners
    and give the later posts something to link to.
@@ -106,10 +105,10 @@ pages on an own domain, so worlds built on the site get their full detail back.
   also filtered on Reddit; an account with some history is worth far more than
   a fresh one. Once an account exists, the texts in `marketing/posts.md` go in
   as they are.
-- **Whether the code goes public.** Hacker News and the OpenStreetMap crowd
-  will ask for the source within the first ten comments, and a public
-  repository helps a lot there. Two things to know first: the commits carry a
-  personal email address, and a licence has to be chosen.
+
+The source code is public under the MIT licence at
+https://github.com/lukas-k/world-cloner, so posts for developers and map people
+can link to it.
 
 ## Honest forecast
 

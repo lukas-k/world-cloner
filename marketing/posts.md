@@ -76,8 +76,9 @@ from OSM data and elevation tiles
 > `building:levels` everywhere looks right, one without is all the same
 > height.
 >
-> https://worldcloner.app (free, no account). I would like to hear where the
-> tag handling is wrong.
+> https://worldcloner.app (free, no account). Source, MIT:
+> https://github.com/lukas-k/world-cloner. I would like to hear where the tag
+> handling is wrong.
 
 ### Makers (r/SideProject or r/webdev on its show-off day)
 
@@ -178,6 +179,8 @@ browser)
 > Limits: houses are generic shells on real footprints; every pitched roof is
 > a gable along the longer grid axis; bridges ramp straight from bank to bank.
 > 2048 blocks per side at most.
+>
+> Source (TypeScript, MIT): https://github.com/lukas-k/world-cloner
 
 ---
 
