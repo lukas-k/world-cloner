@@ -164,15 +164,7 @@ export class NbtWriter {
 // ---------------------------------------------------------------------------
 // Reader: used by tests and tooling to check what we wrote.
 
-export type NbtValue =
-  | number
-  | bigint
-  | string
-  | Uint8Array
-  | Int32Array
-  | BigInt64Array
-  | NbtValue[]
-  | { [key: string]: NbtValue };
+export type NbtValue = number | bigint | string | Uint8Array | Int32Array | BigInt64Array | NbtValue[] | { [key: string]: NbtValue };
 
 const decoder = new TextDecoder();
 

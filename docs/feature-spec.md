@@ -1,0 +1,64 @@
+# World Cloner: feature spec
+
+Draw an area on a map, get it back as a Minecraft: Java Edition world.
+
+The user is someone who plays Minecraft on a computer and wants to walk around
+their own town, a holiday spot or a famous place. Success is: they recognise the
+place in the game, and getting there took a few minutes and no technical
+knowledge.
+
+## How features were rated
+
+Value is what it adds for that user (1 to 5). Cost is build and upkeep effort
+(1 to 5). A feature is in when value clearly beats cost, or when the product
+does not work without it.
+
+## In
+
+| Feature | Value | Cost | Why |
+| --- | --- | --- | --- |
+| Map with place search | 5 | 1 | Nobody finds their street by panning from a world view. |
+| Rectangle area: draw, move, resize | 5 | 2 | The core input. A rectangle is what a Minecraft world is anyway. |
+| Example area on first load | 4 | 1 | One click to a first result; shows what a selection looks like. |
+| Live size readout in blocks, chunk grid | 4 | 1 | Tells the user how big the world will be before they wait for it. |
+| Real terrain from elevation data | 5 | 3 | Without it every place is a flat plate. |
+| Buildings with height, walls, windows, flat or pitched roofs | 5 | 3 | Buildings are how people recognise a place. |
+| Roads, paths, rails, bridges | 5 | 3 | The skeleton of any town; bridges keep rivers from being dammed. |
+| Rivers, lakes, sea | 5 | 4 | Water defines most places people pick (coasts, river towns, lakes). |
+| Forests, parks, fields, single trees | 4 | 2 | Cheap, and turns grey-green plates into landscape. |
+| Rock and snow from slope and altitude | 3 | 1 | Makes mountains read as mountains where the map has no land cover. |
+| Detail choice: 1, 2, 5 or 10 m per block | 4 | 2 | 1 m shows houses but caps at 2 km; coarser scales fit a valley or island. |
+| Automatic height fit | 4 | 1 | Mountains taller than the world are squeezed instead of cut off, and the user is told. |
+| Cleanup of broken elevation data | 4 | 2 | Source tiles have trenches and spikes that would otherwise ruin coastal cities. |
+| Creative or survival | 3 | 1 | One switch; cheats are on either way. |
+| World name, suggested from the place | 3 | 1 | It is what shows in the game's world list. |
+| Top-down preview, laid over the map | 4 | 2 | Proof it worked before installing anything. Doubles as the world icon. |
+| Zip download of a ready saves folder | 5 | 1 | The deliverable. |
+| Install steps after download, per operating system | 5 | 1 | Asked for; the saves folder is the one step people get stuck on. |
+| Terrain-only fallback when map servers fail | 3 | 1 | Public map servers are sometimes busy; a clear notice beats an error. |
+| Opens in Minecraft 1.18.2 and everything newer | 5 | 2 | One format, upgraded by the game itself. Checked against real servers. |
+
+## Out, and why
+
+| Feature | Value | Cost | Why not |
+| --- | --- | --- | --- |
+| Bedrock Edition worlds | 3 | 5 | A different storage format and a second pipeline to keep correct. |
+| Freehand or polygon areas | 2 | 3 | The world is rectangular; the leftover corners would be empty. |
+| Accounts, saved worlds, share links | 1 | 4 | Needs a backend and storage. A world rebuilds in seconds. |
+| Server-side generation | 1 | 4 | Hosting limits and cost for no gain: the browser does it in seconds. |
+| Furnished interiors, doors, floors inside buildings | 2 | 4 | No data to base them on; shells are enough to recognise a place. |
+| Exact roof shapes, facade colours, 3D building parts | 2 | 4 | Sparse tagging; large effort for a few landmark buildings. |
+| Caves, ores, generated terrain around the area | 2 | 3 | The point is the real place. Outside the area the world is empty. |
+| Biomes and weather matched to climate | 2 | 3 | Mostly invisible; one temperate biome keeps grass and water colours predictable. |
+| 3D preview in the browser | 3 | 4 | The game is the 3D preview. The top-down picture answers "did it work". |
+| Satellite imagery colours | 2 | 4 | Licensing, and photo colours make poor block choices. |
+| Areas above 20 km | 2 | 3 | World size and download grow fast; at 10 m per block detail is already gone. |
+| Street names, signs, map markers | 2 | 3 | Needs block entities and placement rules; little gain while walking. |
+
+## Limits worth knowing
+
+- Longest side: 2048 blocks (2 km at 1 m per block, 20 km at 10 m).
+- Buildings are drawn at 1 m and 2 m per block. At 5 m and 10 m towns become a texture.
+- Elevation data is 10 to 30 m resolution in most of the world. In downtowns with
+  very tall buildings the ground can be bumpy, because the survey saw roofs.
+- Map data is OpenStreetMap: a place is as detailed as its mappers made it.

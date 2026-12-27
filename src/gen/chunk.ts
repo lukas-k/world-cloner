@@ -9,7 +9,7 @@ export const VERSION_NAME = '1.18.2';
 export const CHUNK_VOLUME = 16 * 16 * WORLD_HEIGHT;
 
 export function chunkIndex(x: number, yFromBottom: number, z: number): number {
-  return ((yFromBottom << 4) | z) << 4 | x;
+  return (((yFromBottom << 4) | z) << 4) | x;
 }
 
 // Scratch state reused across chunks to avoid per-section allocation.

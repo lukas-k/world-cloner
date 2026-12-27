@@ -15,6 +15,79 @@ export interface VerticalFit {
   seaY: number;
 }
 
+/**
+ * The elevation tiles are stitched from many surveys and carry their scars:
+ * missing-data trenches along the seams, and the odd tower or pit left in by
+ * a lidar pass. Compare every cell with the typical height of its
+ * neighbourhood and pull back the ones that stand out far more than the
+ * surrounding relief can explain.
+ */
+export function despike(data: Float32Array, w: number, h: number, scale: number) {
+  // Values outside any real elevation on Earth are holes in the data. Push
+  // them far out so the pass below replaces them with their surroundings.
+  const HOLE = -1e6;
+  let holes = 0;
+  for (let i = 0; i < data.length; i++) {
+    const e = data[i];
+    if (!(e > -500 && e < 9000)) {
+      data[i] = HOLE;
+      holes++;
+    }
+  }
+  const block = Math.max(4, Math.round(64 / scale));
+  const gw = Math.ceil(w / block);
+  const gh = Math.ceil(h / block);
+  if (gw < 2 || gh < 2) {
+    if (holes) for (let i = 0; i < data.length; i++) if (data[i] === HOLE) data[i] = 0;
+    return;
+  }
+  const median = new Float32Array(gw * gh);
+  const stride = Math.max(1, block >> 3);
+  const sample: number[] = [];
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      sample.length = 0;
+      const zEnd = Math.min(h, (gy + 1) * block);
+      const xEnd = Math.min(w, (gx + 1) * block);
+      for (let z = gy * block; z < zEnd; z += stride) for (let x = gx * block; x < xEnd; x += stride) sample.push(data[z * w + x]);
+      sample.sort((p, q) => p - q);
+      median[gy * gw + gx] = sample[sample.length >> 1];
+    }
+  }
+  // How much the neighbourhood itself goes up and down.
+  const relief = new Float32Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const v = median[Math.min(gh - 1, Math.max(0, gy + dy)) * gw + Math.min(gw - 1, Math.max(0, gx + dx))];
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+      }
+      relief[gy * gw + gx] = hi - lo;
+    }
+  }
+  for (let z = 0; z < h; z++) {
+    const fy = Math.min(gh - 1, Math.max(0, (z + 0.5) / block - 0.5));
+    const y0 = Math.min(gh - 2, Math.floor(fy));
+    const wy = fy - y0;
+    for (let x = 0; x < w; x++) {
+      const fx = Math.min(gw - 1, Math.max(0, (x + 0.5) / block - 0.5));
+      const x0 = Math.min(gw - 2, Math.floor(fx));
+      const wx = fx - x0;
+      const a = y0 * gw + x0;
+      const typical = (median[a] * (1 - wx) + median[a + 1] * wx) * (1 - wy) + (median[a + gw] * (1 - wx) + median[a + gw + 1] * wx) * wy;
+      const allowed = 25 + 2 * relief[Math.min(gh - 1, (z / block) | 0) * gw + Math.min(gw - 1, (x / block) | 0)];
+      if (Math.abs(data[z * w + x] - typical) > allowed) data[z * w + x] = typical;
+    }
+  }
+  // Where a whole neighbourhood was missing there is nothing to borrow from: call it sea level.
+  if (holes) for (let i = 0; i < data.length; i++) if (data[i] < -500) data[i] = 0;
+}
+
 /** Separable box blur, repeated: takes the noise out of the elevation data. */
 export function smooth(data: Float32Array, w: number, h: number, radius: number, passes: number) {
   if (radius < 1) return;
@@ -176,6 +249,8 @@ export function markSea(m: WorldModel, coast: Float32Array[]) {
   }
 }
 
+const LOWEST_COASTAL_LAND = -8;
+
 /** Decide how real heights map onto the 384 blocks a world has. */
 export function fitVertical(m: WorldModel, tallestBuildingBlocks: number): VerticalFit {
   const { n, elev, surf, scale } = m;
@@ -191,6 +266,11 @@ export function fitVertical(m: WorldModel, tallestBuildingBlocks: number): Verti
     if (e < min) min = e;
     if (e > max) max = e;
   }
+  if (hasSea) {
+    // Land beside the sea is at most a polder below it; anything deeper is a flaw in the data.
+    for (let i = 0; i < n; i++) if (elev[i] < LOWEST_COASTAL_LAND) elev[i] = LOWEST_COASTAL_LAND;
+    if (min < LOWEST_COASTAL_LAND) min = LOWEST_COASTAL_LAND;
+  }
   if (!Number.isFinite(min)) {
     min = 0;
     max = 0;
@@ -198,7 +278,7 @@ export function fitVertical(m: WorldModel, tallestBuildingBlocks: number): Verti
   if (hasSea && min > 0) min = 0;
 
   // Room kept free below the lowest land for sea floor or lake beds.
-  const below = hasSea ? 30 : 10;
+  const below = hasSea ? 18 : 10;
   const lowestBase = MIN_Y + 4 + below;
   const topForTerrain = MAX_Y - 16;
   const topForBuildings = MAX_Y - 3;
@@ -332,8 +412,8 @@ export function shapeWater(m: WorldModel, fit: VerticalFit) {
   for (let i = 0; i < n; i++) {
     if (surf[i] !== S.SEA) continue;
     waterTop[i] = seaTop;
-    const shelf = seaTop - Math.min(3, Math.max(1, dist[i]));
-    ground[i] = Math.max(seaTop - 26, MIN_Y + 3, Math.min(ground[i], shelf));
+    // The sea bed shelves away from the shore; charted depths near coasts are too patchy to use.
+    ground[i] = Math.max(MIN_Y + 3, seaTop - Math.min(12, 1 + (dist[i] >> 1)));
   }
 
   // Banks never sit below the water they hold.

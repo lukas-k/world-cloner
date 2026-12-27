@@ -71,11 +71,11 @@ send("stop")
 proc.wait(120)
 
 log = "\n".join(lines)
-# Server log lines at WARN or above, minus the notice about offline mode.
+# Server log lines at WARN or above, minus the server's own startup notices.
 problems = [
     l for l in lines
     if re.search(r"/(WARN|ERROR|FATAL)\]|Exception", l)
-    and not re.search(r"OFFLINE/INSECURE|authenticate usernames|without internet access|online-mode", l)
+    and not re.search(r"OFFLINE/INSECURE|authenticate usernames|without internet access|online-mode|Ambiguity between arguments", l)
 ]
 print(f"checks passed: {passed}/{len(checks)}, failed: {failed}")
 print(f"log problems: {len(problems)}")

@@ -11,7 +11,7 @@ import { type OsmElement, parseOsm, S } from './features';
 import { buildLevelDat } from './level';
 import { NO_WATER, WorldModel } from './model';
 import { buildBridges, layRails, levelPiers } from './structures';
-import { applyHeights, fillDefaultSurface, fitVertical, paintSurface, shapeWater, smooth } from './terrain';
+import { applyHeights, despike, fillDefaultSurface, fitVertical, paintSurface, shapeWater, smooth } from './terrain';
 import { plantTrees, scatterDecor } from './vegetation';
 
 export interface GenerateOptions {
@@ -77,6 +77,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   progress('Shaping the terrain', 0);
   const m = new WorldModel(w, h, scale);
   m.elev.set(inputs.elevation);
+  despike(m.elev, w, h, scale);
   smooth(m.elev, w, h, scale === 1 ? 3 : scale === 2 ? 2 : 1, 2);
 
   const features = parseOsm(inputs.osm ?? [], { bbox, w, h, scale });
@@ -119,7 +120,15 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   const zip = zipSync({ [folderName]: world }, { level: 1 });
 
   const probes: GenerateResult['probes'] = [];
-  for (const [fx, fz] of [[0.5, 0.5], [0.1, 0.1], [0.9, 0.15], [0.2, 0.85], [0.8, 0.8], [0.35, 0.6], [0.65, 0.4]]) {
+  for (const [fx, fz] of [
+    [0.5, 0.5],
+    [0.1, 0.1],
+    [0.9, 0.15],
+    [0.2, 0.85],
+    [0.8, 0.8],
+    [0.35, 0.6],
+    [0.65, 0.4],
+  ]) {
     const x = Math.min(w - 1, Math.floor(w * fx));
     const z = Math.min(h - 1, Math.floor(h * fz));
     const i = z * w + x;

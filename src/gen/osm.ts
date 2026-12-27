@@ -2,11 +2,7 @@
 import type { Bbox } from '../lib/geo';
 import type { OsmElement } from './features';
 
-const ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-];
+const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 
 /** The finer the scale, the more kinds of things are worth asking for. */
 export function buildQuery(bbox: Bbox, scale: number): string {
@@ -45,7 +41,7 @@ export function buildQuery(bbox: Bbox, scale: number): string {
       `way["waterway"~"^(${scale <= 5 ? 'river|canal|stream|riverbank|dock' : 'river|canal|riverbank|dock'})$"]`,
     );
   }
-  return `[out:json][timeout:90][maxsize:1073741824][bbox:${box}];(${parts.join(';')};);out geom qt;`;
+  return `[out:json][timeout:60][maxsize:1073741824][bbox:${box}];(${parts.join(';')};);out geom qt;`;
 }
 
 export async function fetchOsm(bbox: Bbox, scale: number, signal?: AbortSignal): Promise<OsmElement[]> {
@@ -55,9 +51,9 @@ export async function fetchOsm(bbox: Bbox, scale: number, signal?: AbortSignal):
   if (typeof navigator === 'undefined' || !navigator.userAgent || /^node/i.test(navigator.userAgent)) headers['User-Agent'] = 'world-cloner-cli/0.1';
   let lastError = 'no answer';
   for (const endpoint of ENDPOINTS) {
-    // Each server gets two minutes before the next one is tried.
+    // Each server gets a little longer than the query may run before the next one is tried.
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 120_000);
+    const timer = setTimeout(() => timeout.abort(), 75_000);
     const onAbort = () => timeout.abort();
     signal?.addEventListener('abort', onAbort);
     try {

@@ -15,9 +15,14 @@ type Compound = { [key: string]: NbtValue };
 
 function paint(rings: number[][], w: number, h: number): string[] {
   const grid = Array.from({ length: h }, () => new Array(w).fill('.'));
-  fillPolygon(rings.map((r) => new Float32Array(r)), w, h, (x0, x1, z) => {
-    for (let x = x0; x <= x1; x++) grid[z][x] = '#';
-  });
+  fillPolygon(
+    rings.map((r) => new Float32Array(r)),
+    w,
+    h,
+    (x0, x1, z) => {
+      for (let x = x0; x <= x1; x++) grid[z][x] = '#';
+    },
+  );
   return grid.map((row) => row.join(''));
 }
 
@@ -30,7 +35,16 @@ describe('rasterisers', () => {
 
   it('fills a polygon whose outline arrives in pieces', () => {
     // The same square as two open halves, as multipolygon members come.
-    expect(paint([[1, 1, 4, 1, 4, 4], [4, 4, 1, 4, 1, 1]], 5, 5)).toEqual(['.....', '.###.', '.###.', '.###.', '.....']);
+    expect(
+      paint(
+        [
+          [1, 1, 4, 1, 4, 4],
+          [4, 4, 1, 4, 1, 1],
+        ],
+        5,
+        5,
+      ),
+    ).toEqual(['.....', '.###.', '.###.', '.###.', '.....']);
   });
 
   it('clips to the grid', () => {
@@ -122,14 +136,54 @@ describe('map features', () => {
   it('sorts tags into buildings, roads, bridges, water and land cover', () => {
     const elements: OsmElement[] = [
       { type: 'way', id: 1, tags: { building: 'house', 'building:levels': '2' }, geometry: square(0.0001, 0.0001, 0.0001) },
-      { type: 'way', id: 2, tags: { highway: 'residential' }, geometry: [{ lon: 0, lat: 0.0005 }, { lon: 0.001, lat: 0.0005 }] },
-      { type: 'way', id: 3, tags: { highway: 'primary', bridge: 'yes' }, geometry: [{ lon: 0, lat: 0.0006 }, { lon: 0.001, lat: 0.0006 }] },
-      { type: 'way', id: 4, tags: { highway: 'footway', tunnel: 'yes' }, geometry: [{ lon: 0, lat: 0.0007 }, { lon: 0.001, lat: 0.0007 }] },
+      {
+        type: 'way',
+        id: 2,
+        tags: { highway: 'residential' },
+        geometry: [
+          { lon: 0, lat: 0.0005 },
+          { lon: 0.001, lat: 0.0005 },
+        ],
+      },
+      {
+        type: 'way',
+        id: 3,
+        tags: { highway: 'primary', bridge: 'yes' },
+        geometry: [
+          { lon: 0, lat: 0.0006 },
+          { lon: 0.001, lat: 0.0006 },
+        ],
+      },
+      {
+        type: 'way',
+        id: 4,
+        tags: { highway: 'footway', tunnel: 'yes' },
+        geometry: [
+          { lon: 0, lat: 0.0007 },
+          { lon: 0.001, lat: 0.0007 },
+        ],
+      },
       { type: 'way', id: 5, tags: { natural: 'water' }, geometry: square(0.0005, 0.0001, 0.0002) },
       { type: 'way', id: 6, tags: { landuse: 'forest', leaf_type: 'needleleaved' }, geometry: square(0.0005, 0.0007, 0.0002) },
-      { type: 'way', id: 7, tags: { waterway: 'stream' }, geometry: [{ lon: 0, lat: 0.0002 }, { lon: 0.0004, lat: 0.0003 }] },
+      {
+        type: 'way',
+        id: 7,
+        tags: { waterway: 'stream' },
+        geometry: [
+          { lon: 0, lat: 0.0002 },
+          { lon: 0.0004, lat: 0.0003 },
+        ],
+      },
       { type: 'node', id: 8, tags: { natural: 'tree' }, lon: 0.0005, lat: 0.0005 },
-      { type: 'way', id: 9, tags: { natural: 'coastline' }, geometry: [{ lon: 0, lat: 0 }, { lon: 0.001, lat: 0 }] },
+      {
+        type: 'way',
+        id: 9,
+        tags: { natural: 'coastline' },
+        geometry: [
+          { lon: 0, lat: 0 },
+          { lon: 0.001, lat: 0 },
+        ],
+      },
       {
         type: 'relation',
         id: 10,
@@ -180,7 +234,15 @@ describe('generateWorld', () => {
 
   const osm: OsmElement[] = [
     { type: 'way', id: 11, tags: { building: 'apartments', height: '12', 'roof:shape': 'flat' }, geometry: rect(10, 10, 22, 20) },
-    { type: 'way', id: 12, tags: { highway: 'residential' }, geometry: [{ lon: lonAt(0), lat: latAt(40.5) }, { lon: lonAt(80), lat: latAt(40.5) }] },
+    {
+      type: 'way',
+      id: 12,
+      tags: { highway: 'residential' },
+      geometry: [
+        { lon: lonAt(0), lat: latAt(40.5) },
+        { lon: lonAt(80), lat: latAt(40.5) },
+      ],
+    },
     { type: 'way', id: 13, tags: { natural: 'water' }, geometry: rect(50, 5, 70, 25) },
   ];
   const elevation = new Float32Array(w * h).fill(200);
@@ -258,5 +320,27 @@ describe('safeFolderName', () => {
     expect(safeFolderName('Göttingen: Altstadt')).toBe('Gottingen Altstadt');
     expect(safeFolderName('  ../..  ')).toBe('Real World');
     expect(safeFolderName('a'.repeat(80))).toHaveLength(48);
+  });
+});
+
+describe('despike', () => {
+  it('removes towers and trenches from flat ground but keeps a real mountain', async () => {
+    const { despike } = await import('../src/gen/terrain');
+    const w = 256;
+    const h = 256;
+    const flat = new Float32Array(w * h).fill(10);
+    for (let z = 100; z < 120; z++) for (let x = 100; x < 120; x++) flat[z * w + x] = 90; // a lidar tower
+    for (let z = 0; z < h; z++) flat[z * w + 30] = -350; // a seam trench
+    flat[5] = -32768; // missing data
+    despike(flat, w, h, 1);
+    expect(flat[110 * w + 110]).toBeCloseTo(10, 3);
+    expect(flat[200 * w + 30]).toBeCloseTo(10, 3);
+    expect(flat[5]).toBeCloseTo(10, 0);
+
+    const peak = new Float32Array(w * h);
+    for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) peak[z * w + x] = Math.max(0, 600 - 6 * Math.hypot(x - 128, z - 128));
+    const before = peak.slice();
+    despike(peak, w, h, 1);
+    expect(Array.from(peak)).toEqual(Array.from(before));
   });
 });

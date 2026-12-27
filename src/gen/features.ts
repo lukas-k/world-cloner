@@ -125,7 +125,24 @@ const HOUSE = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bu
 const APARTMENTS = new Set(['apartments', 'dormitory', 'hotel']);
 const COMMERCIAL = new Set(['commercial', 'office', 'retail', 'supermarket']);
 const INDUSTRIAL = new Set(['industrial', 'warehouse', 'manufacture', 'hangar', 'barn', 'farm_auxiliary']);
-const CIVIC = new Set(['church', 'cathedral', 'chapel', 'mosque', 'temple', 'synagogue', 'school', 'university', 'college', 'hospital', 'public', 'civic', 'government', 'train_station', 'kindergarten', 'stadium']);
+const CIVIC = new Set([
+  'church',
+  'cathedral',
+  'chapel',
+  'mosque',
+  'temple',
+  'synagogue',
+  'school',
+  'university',
+  'college',
+  'hospital',
+  'public',
+  'civic',
+  'government',
+  'train_station',
+  'kindergarten',
+  'stadium',
+]);
 const SMALL = new Set(['garage', 'garages', 'shed', 'hut', 'kiosk', 'carport', 'greenhouse', 'service', 'toilets', 'bunker']);
 
 function leafOf(tags: Record<string, string>): number {
@@ -345,7 +362,7 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
       }
       const railway = tags.railway;
       if (railway === 'rail' || railway === 'light_rail' || railway === 'narrow_gauge' || railway === 'subway') {
-        if (isSkipped(tags) || tags.service === 'siding' && scale >= 5) continue;
+        if (isSkipped(tags) || (tags.service === 'siding' && scale >= 5)) continue;
         const line: LineFeature = { cls: S.RAIL, width: widthBlocks(3.5), pts, bridge: !!tags.bridge && tags.bridge !== 'no', variant: 0 };
         (line.bridge ? f.bridges : f.lines).push(line);
         continue;
