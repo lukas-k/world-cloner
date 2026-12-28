@@ -83,8 +83,9 @@ changed: generate the worlds, render them with
 [BlueMap](https://bluemap.bluecolored.de) (`ignore-missing-light-data: true`
 and `ambient-light: 1` in its map settings, because the worlds carry no light
 data), start its web server, then use `scripts/media/shot.mjs` for stills,
-`orbit.mjs` and `flow.mjs` for the two halves of the video and `compose.py` to
-put everything together. Each script says at its top how to call it.
+`orbit.mjs` and `flow.mjs` for the two halves of the video, `compose.py` to
+put everything together and `short.py` for the upright version of the video.
+Each script says at its top how to call it.
 
 ## Data and credits
 

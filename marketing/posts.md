@@ -14,6 +14,7 @@ Pictures and video are in `marketing/media`:
 | File                          | Shows                                                        |
 | ----------------------------- | ------------------------------------------------------------ |
 | `world-cloner-demo.mp4`       | 22 s: move the area, build, then a flight around the village |
+| `world-cloner-short.mp4`      | The same, upright (1080 x 1920) with name and address        |
 | `hallstatt-map-and-world.jpg` | The map picture of the world next to the 3D view             |
 | `hallstatt-3d.jpg`            | Hallstatt from the lake                                      |
 | `goettingen-3d.jpg`           | Old town roofs, Göttingen                                    |
@@ -105,7 +106,8 @@ region files itself
 
 ## YouTube
 
-Upload the demo twice: as it is, and cropped to 9:16 as a Short.
+Upload twice: `world-cloner-demo.mp4` as a normal video and
+`world-cloner-short.mp4` as a Short.
 
 **Title:** Turn any real place into a Minecraft world (free, in the browser)
 

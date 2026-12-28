@@ -37,9 +37,10 @@ The name is "World Cloner", with "for Minecraft: Java Edition" as the
 description. The domain and all account names leave "Minecraft" out, so nothing
 looks official. Every page and channel description carries the line "Not an
 official Minecraft product. Not approved by or associated with Mojang or
-Microsoft." (The wording follows Mojang's usage guidelines as I know them; the
-guidelines page did not load when this was written, so check it once before
-launch: https://www.minecraft.net/usage-guidelines.)
+Microsoft." (Checked against Mojang's usage guidelines on 2026-12-28,
+https://www.minecraft.net/en-us/usage-guidelines: the Minecraft name may stand
+in a secondary title or description, not as the main name, and the disclaimer
+must be on the site, listings and descriptions.)
 
 ## Domain
 
@@ -50,19 +51,20 @@ address `minecraft-world-cloner.vercel.app` keeps working.
 
 ## In
 
-| Action                                                             | Reach | Effort | Why                                                                                                         |
-| ------------------------------------------------------------------ | ----- | ------ | ----------------------------------------------------------------------------------------------------------- |
-| Own domain                                                         | 3     | 1      | Credible link, and likely restores full-detail worlds on the live site.                                     |
-| Link preview (title, text, picture)                                | 4     | 1      | Every share on every platform shows a picture of a world instead of a bare link. Done.                      |
-| 3D pictures and a 22 second demo video                             | 5     | 2      | The product is visual; nobody clicks on a description of it. Done, in `marketing/media`.                    |
-| Reddit: one post each in two or three fitting communities          | 5     | 2      | The largest gathering of the main audience. One good post can pass 1,000 views in a day.                    |
-| YouTube: the demo as a Short and as a normal video                 | 4     | 2      | People search "real world in Minecraft". Views keep coming for months.                                      |
-| Planet Minecraft: three example worlds as map projects             | 4     | 2      | The site where players look for worlds. Each project shows its views and downloads, and links to the tool.  |
-| Show HN on Hacker News                                             | 3     | 1      | Fits the "no server, hand-written file format" angle. Hit or miss, costs ten minutes.                       |
-| Mastodon post with the OpenStreetMap tags, and a note to weeklyOSM | 3     | 1      | Small audience, but it is the audience whose data we use, and weeklyOSM is read by the whole OSM community. |
-| OpenStreetMap wiki: add the tool to the Minecraft page             | 2     | 1      | A durable link that the map audience actually finds.                                                        |
-| Answer every comment for the first two days                        | 4     | 2      | On Reddit and Hacker News the maker answering is what keeps a post visible.                                 |
-| Count visits on the site, without cookies                          | 3     | 1      | Shows which platform sends people who actually build a world. Needs one click in Vercel.                    |
+| Action                                                             | Reach | Effort | Why                                                                                                                          |
+| ------------------------------------------------------------------ | ----- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Own domain                                                         | 3     | 1      | Credible link, and likely restores full-detail worlds on the live site.                                                      |
+| Link preview (title, text, picture)                                | 4     | 1      | Every share on every platform shows a picture of a world instead of a bare link. Done.                                       |
+| 3D pictures and a 22 second demo video                             | 5     | 2      | The product is visual; nobody clicks on a description of it. Done, in `marketing/media`.                                     |
+| Reddit: one post each in two or three fitting communities          | 5     | 2      | The largest gathering of the main audience. One good post can pass 1,000 views in a day.                                     |
+| YouTube: the demo as a Short and as a normal video                 | 4     | 2      | People search "real world in Minecraft". Views keep coming for months.                                                       |
+| Planet Minecraft: three example worlds as map projects             | 4     | 2      | The site where players look for worlds. Each project shows its views and downloads, and links to the tool.                   |
+| Show HN on Hacker News                                             | 3     | 1      | Fits the "no server, hand-written file format" angle. Hit or miss, costs ten minutes.                                        |
+| Mastodon post with the OpenStreetMap tags, and a note to weeklyOSM | 3     | 1      | Small audience, but it is the audience whose data we use, and weeklyOSM is read by the whole OSM community.                  |
+| OpenStreetMap wiki: add the tool to the Minecraft page             | 2     | 1      | A durable link that the map audience actually finds.                                                                         |
+| Answer every comment for the first two days                        | 4     | 2      | On Reddit and Hacker News the maker answering is what keeps a post visible.                                                  |
+| Listing in the MapLibre users directory (awesome-maplibre)         | 2     | 1      | The map library's own list of sites built with it; developers browse it. Proposed 2026-12-28, maplibre/awesome-maplibre#331. |
+| Count visits on the site, without cookies                          | 3     | 1      | Shows which platform sends people who actually build a world. Needs one click in Vercel.                                     |
 
 ## Out, and why
 
@@ -77,6 +79,8 @@ address `minecraft-world-cloner.vercel.app` keeps working.
 | Several accounts, bought views or votes, asking friends to upvote | 0     | 1      | Against every platform's rules, and it would make the number meaningless.                                                              |
 | Accounts or comments that hide who made the tool                  | 0     | 1      | Dishonest, and communities notice. Every post says "I made this".                                                                      |
 | Influencer outreach                                               | 3     | 4      | Worth it once a world has been walked through in the real game and the first comments are in.                                          |
+| awesome-openstreetmap list                                        | 2     | 1      | Its rules turn away projects with heavy AI use and ask AI agents not to submit them. This project is one. Not submitted.               |
+| awesome-minecraft list                                            | 2     | 1      | Nothing merged since August 2025, 30 proposals waiting. A proposal there would not be read.                                            |
 | Newsletter, blog, press kit                                       | 1     | 3      | Nothing to tell twice yet.                                                                                                             |
 
 ## Order
