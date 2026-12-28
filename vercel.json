@@ -1,15 +1,15 @@
 {
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [{ "type": "host", "value": "minecraft-world-cloner.vercel.app" }],
-      "destination": "https://worldcloner.app/:path*",
+      "destination": "https://worldcloner.app/$1",
       "permanent": true
     },
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [{ "type": "host", "value": "www.worldcloner.app" }],
-      "destination": "https://worldcloner.app/:path*",
+      "destination": "https://worldcloner.app/$1",
       "permanent": true
     }
   ]
