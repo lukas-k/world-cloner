@@ -6,7 +6,7 @@ Draw an area on a map and download it as a Minecraft: Java Edition world, with
 real terrain, buildings, roads, water and trees. Everything is generated in the
 browser; there is no backend.
 
-**Try it: https://minecraft-world-cloner.vercel.app**
+**Try it: https://worldcloner.app**
 
 ![Hallstatt, Austria, as a generated world: block houses with gabled roofs on a lake shore under a forested mountain](marketing/media/hallstatt-3d.jpg)
 

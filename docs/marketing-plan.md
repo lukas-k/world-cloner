@@ -29,7 +29,8 @@ Always true, always included:
 - It is for Java Edition on a computer, 1.18.2 or newer. Not Bedrock.
 - Houses are in the right place with the right footprint and roughly the right
   height and a plausible roof. They are not copies of the real facades.
-- Made by one person, not affiliated with Mojang or Microsoft.
+- Made by one person with an AI coding agent (never hidden; the public
+  commits show it), not affiliated with Mojang or Microsoft.
 - Data from OpenStreetMap contributors.
 
 The name is "World Cloner", with "for Minecraft: Java Edition" as the
@@ -43,10 +44,9 @@ launch: https://www.minecraft.net/usage-guidelines.)
 ## Domain
 
 `worldcloner.app`: the product name, nothing else, and `.app` forces HTTPS.
-9.99 USD for the first year, 15 USD a year after (Vercel registrar, quoted
-2026-12-27). `worldcloner.com` is taken. A side effect worth having: the
-detailed map server turns away pages on `vercel.app`, and should not turn away
-pages on an own domain, so worlds built on the site get their full detail back.
+Bought on 2026-12-28 at the Vercel registrar: 9.99 USD for the first year,
+15 USD a year after, auto-renewal off. `worldcloner.com` is taken. The old
+address `minecraft-world-cloner.vercel.app` keeps working.
 
 ## In
 
@@ -82,7 +82,7 @@ pages on an own domain, so worlds built on the site get their full detail back.
 ## Order
 
 1. Before anything is posted:
-   - buy the domain, point it at the site, check that worlds get full detail;
+   - ~~buy the domain, point it at the site~~ (done 2026-12-28);
    - open one generated world in the real game once (two minutes, see README);
 2. Day 1, a Tuesday to Thursday, early afternoon European time: Planet
    Minecraft projects, YouTube videos, Mastodon post. These are slow burners
@@ -96,9 +96,6 @@ pages on an own domain, so worlds built on the site get their full detail back.
 
 ## What only the owner can do
 
-- **Domain purchase.** The registrar needs the owner's name, postal address
-  and phone number, and the price approved. I do not have those and will not
-  make them up.
 - **Accounts.** Reddit, YouTube and Planet Minecraft ask for an email address,
   often a phone number, and a "not a robot" check when signing up, and their
   terms forbid sign-ups by programs. An account that is new and posts a link is

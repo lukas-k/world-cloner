@@ -1,11 +1,13 @@
 # Posts, ready to use
 
-Link in every post: `https://worldcloner.app` once the domain is bought. Until
-then `https://minecraft-world-cloner.vercel.app`.
+Link in every post: `https://worldcloner.app`.
 
 Before posting anywhere: read that community's rules on tools and
 self-promotion on the day, because they change. If a community says no, skip
-it. Every post says who made the tool.
+it. Every post says who made the tool, and where the question comes up or the
+audience is technical, that an AI coding agent wrote most of the code. Some
+communities and lists refuse AI-built projects (the awesome-openstreetmap list
+does); respect that and do not post there.
 
 Pictures and video are in `marketing/media`:
 
@@ -37,8 +39,9 @@ is Hallstatt, Austria, straight from map data
 
 **First comment (post it yourself right away):**
 
-> I built this. You draw a rectangle on a map (up to 2 km
-> at 1 block per metre, or up to 20 km at coarser scales), it downloads
+> I built this, with an AI coding agent writing most of the code (the source
+> is public, it says so in the commits). You draw a rectangle on a map (up to
+> 2 km at 1 block per metre, or up to 20 km at coarser scales), it downloads
 > elevation and OpenStreetMap data and builds the world in your browser. No
 > account, no mod, nothing to install: you get a zip to drop into your saves
 > folder. Java Edition 1.18.2 or newer.
@@ -95,7 +98,8 @@ region files itself
 > buildings takes about 7 seconds. I checked the output by loading worlds in
 > the official server for three game versions.
 >
-> https://worldcloner.app
+> Written mostly by an AI coding agent (Claude) under my direction; the commits
+> say so. https://worldcloner.app, source: https://github.com/lukas-k/world-cloner
 
 ---
 
@@ -180,7 +184,9 @@ browser)
 > a gable along the longer grid axis; bridges ramp straight from bank to bank.
 > 2048 blocks per side at most.
 >
-> Source (TypeScript, MIT): https://github.com/lukas-k/world-cloner
+> Source (TypeScript, MIT): https://github.com/lukas-k/world-cloner. Most of
+> the code was written by an AI coding agent (Claude) that I directed and
+> checked; the commits are marked.
 
 ---
 
