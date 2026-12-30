@@ -40,6 +40,7 @@ does not work without it.
 | Buildings and heights from Overture Maps                     | 5     | 3    | Outside well-mapped regions most buildings are missing from OpenStreetMap, and most heights everywhere. Jaipur: 73 buildings mapped, 1,053 traced.   |
 | Land cover from satellite images (ESA WorldCover)            | 5     | 3    | The map says where houses and roads are, not what is between them. Without it every town stands on a lawn and gardens have no trees.                 |
 | Hedges, fences, garden walls and town walls                  | 3     | 2    | Mapped in many towns; they are what divides a street of houses into plots.                                                                           |
+| Regional looks for unmapped houses                           | 4     | 2    | Most houses carry no word on colour or roof. One palette for the whole world made Zermatt's chalets orange brick.                                    |
 | Terrain-only fallback when every map server fails            | 3     | 1    | Last resort; a clear notice beats an error.                                                                                                          |
 | Opens in Minecraft 1.18.2 and everything newer               | 5     | 2    | One format, upgraded by the game itself. Checked against real servers.                                                                               |
 
@@ -71,6 +72,10 @@ does not work without it.
 - Roofs follow the mapped shape (gabled, hipped, pyramidal, dome, lean-to and more)
   and height. Where no shape is mapped, houses get a gabled roof with the ridge along
   their length. Walls at an angle to the grid are stepped; that is what blocks do.
+- Where colour, material and roof are not mapped, houses take the look of their part of
+  the world (fourteen rough regions: chalets in the high Alps, brick and slate round the
+  North Sea, flat roofs in South Asia). Within a region the choice is by chance, so a
+  street is plausible, not a likeness.
 - Buildings mapped in parts (towers, naves, setbacks) are built part by part. An
   ornament floating above another part (a finial, a cross) is left out: a column of
   the world holds one body.

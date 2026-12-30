@@ -213,7 +213,7 @@ export function applyLandcover(m: WorldModel, cover: Landcover, grid: Grid, lati
           break;
         case COVER.BUILT:
           surf[i] = scale >= 5 ? S.URBAN : S.YARD;
-          variant[i] = hash2(x, z, 76) & 0xff;
+          variant[i] = scale >= 5 ? hash2(x, z, 76) & 0xff : m.look.dusty ? 1 : 0;
           break;
         case COVER.BARE:
           surf[i] = S.BARE;

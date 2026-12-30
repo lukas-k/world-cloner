@@ -10,6 +10,7 @@ import { VERSION_NAME } from './chunk';
 import { type OsmElement, parseOsm, S } from './features';
 import type { Landcover } from './landcover';
 import { buildLevelDat } from './level';
+import { lookAt } from './look';
 import { parseOverture } from './overture';
 import { NO_WATER, WorldModel } from './model';
 import { buildBridges, layRails, levelPiers, raiseBarriers } from './structures';
@@ -92,6 +93,11 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   m.elev.set(inputs.elevation);
   despike(m.elev, w, h, scale);
   smooth(m.elev, w, h, scale === 1 ? 3 : scale === 2 ? 2 : 1, 2);
+
+  // How houses and yards look here; mountain villages go by the height of the land.
+  let heightSum = 0;
+  for (let i = 0; i < m.n; i += 97) heightSum += m.elev[i];
+  m.look = lookAt(latitude, (bbox.west + bbox.east) / 2, heightSum / Math.ceil(m.n / 97));
 
   const grid = { bbox, w, h, scale };
   const mapSource: MapSource = inputs.osm ? 'osm' : inputs.tiles ? 'tiles' : 'none';

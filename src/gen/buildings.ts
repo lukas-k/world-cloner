@@ -12,17 +12,14 @@ export const PITCHED_FLAG = 16;
 /** Under a pitched roof the end walls carry on up to it (gables); without, the roofing itself closes the gap. */
 const GABLE_FLAG = 32;
 
-const HOUSE_WALLS = [B.BRICKS, B.WHITE_TERRACOTTA, B.SMOOTH_SANDSTONE, B.WHITE_CONCRETE, B.TERRACOTTA, B.LIGHT_GRAY_TERRACOTTA, B.YELLOW_TERRACOTTA];
-const BLOCK_WALLS = [B.WHITE_CONCRETE, B.LIGHT_GRAY_CONCRETE, B.SMOOTH_SANDSTONE, B.BRICKS, B.WHITE_TERRACOTTA, B.STONE_BRICKS];
 const INDUSTRIAL_WALLS = [B.LIGHT_GRAY_CONCRETE, B.STONE, B.WHITE_CONCRETE, B.BRICKS, B.ANDESITE];
 const CIVIC_WALLS = [B.STONE_BRICKS, B.SMOOTH_SANDSTONE, B.BRICKS, B.WHITE_CONCRETE];
 /** Churches, castles, town gates: dressed stone. */
 const STONE_WALLS = [B.STONE_BRICKS, B.STONE_BRICKS, B.CUT_SANDSTONE, B.ANDESITE, B.SMOOTH_SANDSTONE, B.POLISHED_ANDESITE];
 const BARN_WALLS = [B.BRICKS, B.SPRUCE_PLANKS, B.WHITE_TERRACOTTA, B.OAK_PLANKS, B.DARK_OAK_PLANKS, B.STONE_BRICKS];
 const TOWER_WALLS = [B.LIGHT_GRAY_CONCRETE, B.WHITE_CONCRETE, B.GRAY_CONCRETE];
+const WOODEN = new Set([B.OAK_PLANKS, B.SPRUCE_PLANKS, B.DARK_OAK_PLANKS, B.BIRCH_PLANKS]);
 const ROOF_BY_BLOCK = new Map(B.ROOF_SETS.map((set) => [set.block, set]));
-// Clay tiles are the common case, so the reds and oranges are in the draw twice.
-const PITCHED_ROOFS = [B.BRICKS, B.BRICKS, B.ACACIA_PLANKS, B.ACACIA_PLANKS, B.GRANITE, B.RED_NETHER_BRICKS, B.DARK_OAK_PLANKS, B.NETHER_BRICKS, B.DEEPSLATE_TILES];
 /** Slate, lead, tile and weathered copper. */
 const CHURCH_ROOFS = [B.DEEPSLATE_TILES, B.DEEPSLATE_TILES, B.COBBLED_DEEPSLATE, B.BRICKS, B.OXIDIZED_CUT_COPPER];
 const DOME_ROOFS = [B.OXIDIZED_CUT_COPPER, B.WEATHERED_CUT_COPPER, B.DEEPSLATE_TILES, B.STONE_BRICKS];
@@ -370,6 +367,7 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[], know
       m.bRoof.push(B.STONE);
       m.bGlass.push(B.GLASS);
       m.bStyle.push(STYLE.SOLID);
+      m.bPlinth.push(0);
       return;
     }
     const g = groups.get(root(k))!;
@@ -425,12 +423,19 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   }
   const wallM = totalBlocks * scale;
 
+  const look = m.look;
+  const tower = shared.tallestM >= TOWER_M && areaM2 >= 150;
   let shape = f?.roofShape;
+  const mapped = shape !== undefined;
   if (shape === undefined) {
-    if (plot.part || kind === 'roof' || kind === 'small' || kind === 'industrial' || kind === 'commercial' || kind === 'station' || kind === 'apartments') shape = ROOF.FLAT;
+    const block = kind === 'commercial' || kind === 'apartments';
+    if (look.bigRoofs) pitchLimitM2 = 3000;
+    if (plot.part || kind === 'roof' || kind === 'small' || kind === 'industrial' || kind === 'station' || (block && !(look.bigRoofs && !tower))) shape = ROOF.FLAT;
     else if (kind === 'religious') shape = areaM2 <= 8000 ? ROOF.GABLED : ROOF.FLAT;
     else if (kind === 'barn' || kind === 'greenhouse') shape = areaM2 <= 2500 ? ROOF.GABLED : ROOF.FLAT;
-    else shape = wallM <= 20 && areaM2 <= pitchLimitM2 ? ROOF.GABLED : ROOF.FLAT;
+    else if (look.flat && kind !== 'monument') shape = ROOF.FLAT;
+    else if (wallM <= 20 && areaM2 <= pitchLimitM2) shape = kind === 'house' && (own >>> 4) % 100 < look.hipped ? ROOF.HIPPED : ROOF.GABLED;
+    else shape = ROOF.FLAT;
   }
 
   let rise = 0;
@@ -444,6 +449,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
     const roof = shapeRoof(m, tag, plot, outline, shape, {
       heightBlocks: Math.round((f?.roofHeightM ?? 0) / scale),
       steep: kind === 'religious' || kind === 'monument',
+      shallow: look.shallow && !mapped && kind !== 'religious' && kind !== 'monument',
       across: !!f?.roofAcross,
       direction: f?.roofDirection,
       limit: roofIncluded ? Math.max(1, totalBlocks - liftBlocks - (plot.part ? 0 : minBlocks)) : 200,
@@ -460,7 +466,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   let wall: number;
   let style: number;
   let glass: number = B.GLASS;
-  const tower = shared.tallestM >= TOWER_M && areaM2 >= 150;
+  let plinth = 0;
   if (kind === 'roof') {
     wall = B.STONE_BRICKS;
     style = STYLE.CANOPY;
@@ -488,13 +494,13 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
     wall = pick(BARN_WALLS);
     style = STYLE.SOLID;
   } else if (kind === 'commercial' || kind === 'apartments') {
-    wall = pick(tower ? TOWER_WALLS : BLOCK_WALLS);
+    wall = pick(tower ? TOWER_WALLS : look.blockWalls);
     style = scale === 1 ? STYLE.OFFICE : STYLE.COMPACT;
   } else if (kind === 'civic') {
     wall = pick(CIVIC_WALLS);
     style = scale === 1 ? STYLE.HOUSE : STYLE.COMPACT;
   } else {
-    wall = pick(HOUSE_WALLS);
+    wall = pick(look.houseWalls);
     style = scale === 1 ? STYLE.HOUSE : STYLE.COMPACT;
   }
   const roofs =
@@ -506,7 +512,9 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
           ? DOME_ROOFS
           : kind === 'religious' || kind === 'monument'
             ? CHURCH_ROOFS
-            : PITCHED_ROOFS;
+            : look.roofs;
+  // Wooden walls stand on a ground floor of stone or render where that is the custom.
+  if (look.plinth.length > 0 && WOODEN.has(wall) && (style === STYLE.HOUSE || style === STYLE.OFFICE)) plinth = look.plinth[(seed >>> 12) % look.plinth.length];
   let roof = roofs[(seed >>> 8) % roofs.length];
   // What the map says about colour and material beats any guess; parts take after their building.
   const taggedWall = f?.wall ?? (plot.part ? shared.wall : undefined);
@@ -517,6 +525,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
       style = scale === 1 ? STYLE.CURTAIN : STYLE.COMPACT;
     } else {
       wall = taggedWall;
+      plinth = 0;
     }
   }
   const taggedRoof = f?.roof ?? (plot.part && shape !== ROOF.FLAT ? shared.roof : undefined);
@@ -528,6 +537,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   m.bRoof.push(roof);
   m.bGlass.push(glass);
   m.bStyle.push(style | (rise > 0 ? PITCHED_FLAG : 0) | (gable ? GABLE_FLAG : 0));
+  m.bPlinth.push(plinth === wall ? 0 : plinth);
 
   // Level the plot.
   for (let z = z0; z <= z1; z++) {
@@ -550,6 +560,8 @@ interface RoofOptions {
   heightBlocks: number;
   /** Churches and the like: steep however wide. */
   steep: boolean;
+  /** Half a block up per block in, however narrow: the low roofs of the south and of the mountains. */
+  shallow: boolean;
   across: boolean;
   direction: number | undefined;
   /** The most the roof may rise, where the height of the whole building is fixed. */
@@ -688,7 +700,7 @@ function shapeRoof(m: WorldModel, tag: number, plot: Plot, outline: Outline | nu
         pitch = 2;
       } else if (o.heightBlocks > 0) {
         pitch = o.heightBlocks / Math.max(1, ridge);
-      } else if (ridge > (o.steep ? 14.5 : steepLimit + 0.5)) {
+      } else if (o.shallow || ridge > (o.steep ? 14.5 : steepLimit + 0.5)) {
         // A shallow roof is cut off flat at the height a steep one may reach.
         pitch = 0.5;
         cap = o.steep ? 15 : steepLimit + 1;
@@ -773,7 +785,7 @@ function shapeRoof(m: WorldModel, tag: number, plot: Plot, outline: Outline | nu
           let pitch = 1;
           if (height > 0) {
             pitch = height / deepest;
-          } else if (deepest > steepLimit + 0.5) {
+          } else if (o.shallow || deepest > steepLimit + 0.5) {
             pitch = 0.5;
             cap = steepLimit + 1;
           }
@@ -1039,6 +1051,7 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
     }
   } else if (isWall) {
     const glass = m.bGlass[b];
+    const plinth = m.bPlinth[b];
     const storeys = top - base;
     const u = m.wallU[i];
     const blank = u === NO_WINDOW;
@@ -1070,7 +1083,7 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
             break;
         }
       }
-      put(y, window ? glass : wall);
+      put(y, window ? glass : k <= 3 && plinth !== 0 ? plinth : wall);
     }
   }
 

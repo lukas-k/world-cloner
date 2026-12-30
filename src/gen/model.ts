@@ -1,4 +1,5 @@
 import { MAX_Y, MIN_Y } from './blocks';
+import { DEFAULT_LOOK, type Look } from './look';
 
 export const NO_WATER = -32768;
 export const NO_WINDOW = 32767;
@@ -59,6 +60,10 @@ export class WorldModel {
   bRoof: number[] = [];
   bGlass: number[] = [];
   bStyle: number[] = [];
+  /** Block of the ground floor where it differs from the walls above, else 0. */
+  bPlinth: number[] = [];
+  /** How ordinary houses look in this part of the world. */
+  look: Look = DEFAULT_LOOK;
 
   trees: Tree[] = [];
   /** Indices into `trees` per chunk; a tree is listed in every chunk it touches. */

@@ -5,6 +5,7 @@ import { placeBuildings, ROOF_SHAPE, roofAt, writeBuildingColumn } from '../src/
 import { buildQuery } from '../src/gen/osm';
 import { type BarrierFeature, type BuildingFeature, type OsmElement, parseLength, parseOsm, ROOF, S } from '../src/gen/features';
 import { generateWorld, safeFolderName } from '../src/gen/generate';
+import { type Look, lookAt } from '../src/gen/look';
 import { WorldModel } from '../src/gen/model';
 import { parseColour, roofBlock, wallBlock } from '../src/gen/palette';
 import { type NbtValue, readNbt } from '../src/gen/nbt';
@@ -747,5 +748,74 @@ describe('hedges, fences and walls', () => {
     );
     expect(f.barriers.map((b) => b.kind)).toEqual(['hedge', 'brick', 'bars', 'fence', 'town']);
     expect(f.barriers[0].heightM).toBe(2);
+  });
+});
+
+describe('regional looks', () => {
+  const box = (x0: number, z0: number, x1: number, z1: number) => new Float32Array([x0, z0, x1, z0, x1, z1, x0, z1, x0, z0]);
+  function village(look: Look) {
+    const m = new WorldModel(80, 40, 1);
+    m.ground.fill(70);
+    m.look = look;
+    // Eight untagged houses in a row.
+    placeBuildings(
+      m,
+      Array.from({ length: 8 }, (_, k) => ({ id: 1000 + k * 37, rings: [box(4 + k * 9, 10, 11 + k * 9, 20)], kind: 'house' as const, heightM: 0 })),
+    );
+    const blocks = (x: number, z: number) => {
+      const out = new Map<number, string>();
+      const top = writeBuildingColumn(m, x, z, (y, id) => out.set(y, BLOCKS[id].name));
+      return { top, out };
+    };
+    return { m, blocks };
+  }
+
+  it('knows chalet country from the plain below it, and one continent from another', () => {
+    expect(lookAt(46.02, 7.75, 1620).name).toBe('alpine');
+    expect(lookAt(46.02, 7.75, 400).name).toBe('central europe');
+    expect(lookAt(51.53, 9.95, 150).name).toBe('central europe');
+    expect(lookAt(51.5, -0.1, 20).name).toBe('north sea');
+    expect(lookAt(59.9, 10.7, 20).name).toBe('nordic');
+    expect(lookAt(41.9, 12.5, 20).name).toBe('mediterranean');
+    expect(lookAt(30.0, 31.2, 20).name).toBe('arid');
+    expect(lookAt(26.9, 75.8, 430).name).toBe('south asia');
+    expect(lookAt(35.7, 139.7, 40).name).toBe('east asia');
+    expect(lookAt(40.7, -74.0, 10).name).toBe('north america');
+    expect(lookAt(-23.5, -46.6, 760).name).toBe('latin america');
+    expect(lookAt(-33.9, 151.2, 20).name).toBe('oceania');
+    expect(lookAt(-1.3, 36.8, 1700).name).toBe('africa');
+    expect(lookAt(55.75, 37.6, 150).name).toBe('eastern europe and northern asia');
+    expect(lookAt(-75, 0, 2000).name).toBe('temperate');
+  });
+
+  it('builds chalets in the Alps: wood over a ground floor of stone or render, under a low roof', () => {
+    const { m, blocks } = village(lookAt(46.02, 7.75, 1620));
+    let wooden = 0;
+    for (let k = 0; k < 8; k++) {
+      const wall = blocks(4 + k * 9, 14);
+      const upper = wall.out.get(75)!;
+      if (/planks$/.test(upper)) {
+        wooden++;
+        expect(wall.out.get(71)).not.toMatch(/planks$/);
+      }
+      // Half a block up per block in: over a house 7 wide the ridge is two blocks above the eaves.
+      const eaves = blocks(4 + k * 9, 15).top;
+      const ridge = blocks(7 + k * 9, 15).top;
+      expect(ridge - eaves).toBeLessThanOrEqual(2);
+    }
+    expect(wooden).toBeGreaterThanOrEqual(5);
+    expect(m.bPlinth.filter((p) => p !== 0).length).toBe(wooden);
+  });
+
+  it('gives houses in South Asia flat roofs, unless a roof is mapped', () => {
+    const look = lookAt(26.9, 75.8, 430);
+    const { blocks } = village(look);
+    for (let k = 0; k < 8; k++) expect(blocks(7 + k * 9, 15).top).toBe(blocks(7 + k * 9, 12).top);
+    const m = new WorldModel(40, 40, 1);
+    m.ground.fill(70);
+    m.look = look;
+    placeBuildings(m, [{ id: 5, rings: [box(10, 10, 20, 24)], kind: 'house', heightM: 0, roofShape: ROOF.GABLED }]);
+    const top = (x: number) => writeBuildingColumn(m, x, 17, () => {});
+    expect(top(14)).toBeGreaterThan(top(10) + 2);
   });
 });
