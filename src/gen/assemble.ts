@@ -52,7 +52,7 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
           for (let yb = 1; yb < soil; yb++) blocks[(yb << 8) | col] = yb < 64 ? B.DEEPSLATE : B.STONE;
           const fill = fillBlock(cls);
           for (let yb = Math.max(1, soil); yb < g; yb++) blocks[(yb << 8) | col] = fill;
-          blocks[(g << 8) | col] = topBlock(cls, variant[i], x, z);
+          blocks[(g << 8) | col] = topBlock(cls, variant[i], x, z, m.scale);
           let top = g;
           const water = waterTop[i];
           if (water !== NO_WATER) {

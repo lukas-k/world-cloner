@@ -1,7 +1,7 @@
 import { unzipSync, unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { BLOCKS, STONE_BRICKS } from '../src/gen/blocks';
-import { placeBuildings, ROOF_SHAPE, roofAt, writeBuildingColumn } from '../src/gen/buildings';
+import { placeBuildings, placeDoors, ROOF_SHAPE, roofAt, writeBuildingColumn } from '../src/gen/buildings';
 import { buildQuery } from '../src/gen/osm';
 import { type BarrierFeature, type BuildingFeature, type LineFeature, type OsmElement, parseLength, parseOsm, ROOF, S } from '../src/gen/features';
 import { generateWorld, safeFolderName } from '../src/gen/generate';
@@ -12,7 +12,7 @@ import { type NbtValue, readNbt } from '../src/gen/nbt';
 import { drawLine, fillPolygon } from '../src/gen/raster';
 import { readRegionChunk } from '../src/gen/region';
 import { placeStreetFurniture, raiseBarriers } from '../src/gen/structures';
-import { topBlock } from '../src/gen/materials';
+import { cropOf, fieldRoll, topBlock } from '../src/gen/materials';
 import { fitVertical, levelRoads, markSea, paintSurface, treeLine } from '../src/gen/terrain';
 import { bboxAround, bboxSizeMeters, finestScaleFor, fitsScale, gridSize, metersPerDegree } from '../src/lib/geo';
 import { decodeSection } from './format.test';
@@ -294,10 +294,12 @@ describe('generateWorld', () => {
     expect(blockAt(ox + 30, 64, oz + 40)).toBe('minecraft:cyan_terracotta');
     expect(blockAt(ox + 60, 63, oz + 15)).toBe('minecraft:water');
     expect(blockAt(ox + 60, 64, oz + 15)).toBe('minecraft:air');
-    // Wall at the footprint edge, hollow inside, roof 12 blocks up.
+    // Wall at the footprint edge, rooms inside, roof 12 blocks up.
     expect(blockAt(ox + 10, 64, oz + 10)).toBe('minecraft:smooth_stone');
     expect(blockAt(ox + 10, 65, oz + 10)).not.toBe('minecraft:air');
-    expect(blockAt(ox + 16, 68, oz + 15)).toBe('minecraft:air');
+    expect(blockAt(ox + 16, 66, oz + 15)).toBe('minecraft:air');
+    // A floor between the storeys.
+    expect(blockAt(ox + 16, 68, oz + 15)).toBe('minecraft:smooth_stone');
     expect(blockAt(ox + 16, 76, oz + 15)).not.toBe('minecraft:air');
     expect(blockAt(ox + 16, 79, oz + 15)).toBe('minecraft:air');
   });
@@ -794,7 +796,7 @@ describe('regional looks', () => {
     let wooden = 0;
     for (let k = 0; k < 8; k++) {
       const wall = blocks(4 + k * 9, 14);
-      const upper = wall.out.get(75)!;
+      const upper = wall.out.get(76)!;
       if (/planks$/.test(upper)) {
         wooden++;
         expect(wall.out.get(71)).not.toMatch(/planks$/);
@@ -922,5 +924,128 @@ describe('streets', () => {
     const count = [...plain.m.voxels.values()].flat().filter((v) => BLOCKS[v & 0xfff].name === 'minecraft:lantern').length;
     expect(count).toBeGreaterThanOrEqual(3);
     expect(count).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('doors, rooms and fields', () => {
+  const box = (x0: number, z0: number, x1: number, z1: number) => new Float32Array([x0, z0, x1, z0, x1, z1, x0, z1, x0, z0]);
+  function street() {
+    const m = new WorldModel(60, 60, 1);
+    m.ground.fill(70);
+    // A street along the south side of two houses.
+    for (let z = 40; z < 45; z++) for (let x = 0; x < 60; x++) m.surf[z * 60 + x] = S.ROAD;
+    placeBuildings(m, [
+      { id: 1, rings: [box(8, 24, 20, 36)], kind: 'house', heightM: 0, levels: 2 },
+      { id: 2, rings: [box(30, 24, 42, 36)], kind: 'house', heightM: 0, levels: 2 },
+    ]);
+    const doors = () =>
+      [...m.voxels.entries()].flatMap(([key, list]) =>
+        list
+          .filter((v) => BLOCKS[v & 0xfff].name.endsWith('_door'))
+          .map((v) => ({ x: (key % m.chunksX) * 16 + ((v >> 12) & 15), z: ((key / m.chunksX) | 0) * 16 + ((v >> 16) & 15), y: (v >>> 20) - 64, props: BLOCKS[v & 0xfff].props! })),
+      );
+    return { m, doors };
+  }
+
+  it('hangs a door in the wall facing the street, in the middle of the front', () => {
+    const { m, doors } = street();
+    placeDoors(m);
+    const hung = doors();
+    // Two houses, a lower and an upper half each.
+    expect(hung).toHaveLength(4);
+    for (const d of hung) {
+      // In the south wall (z = 35), opening towards the street, the leaf on the outer face.
+      expect(d.z).toBe(35);
+      expect(d.props.facing).toBe('north');
+    }
+    expect(
+      hung
+        .filter((d) => d.y === 71)
+        .map((d) => d.x)
+        .sort((a, b) => a - b),
+    ).toEqual([14, 36]);
+    expect(hung.filter((d) => d.props.half === 'upper').every((d) => d.y === 72)).toBe(true);
+  });
+
+  it('puts the door where an entrance is mapped instead', () => {
+    const { m, doors } = street();
+    placeDoors(m, [{ x: 8.2, z: 30.5 }]);
+    const lower = doors().filter((d) => d.props.half === 'lower');
+    expect(lower).toHaveLength(2);
+    expect(lower.find((d) => d.x === 8)).toMatchObject({ z: 30, props: { facing: 'east' } });
+    expect(lower.find((d) => d.x === 36)).toBeDefined();
+  });
+
+  it('lays floors between the storeys and under the roof', () => {
+    const { m } = street();
+    const inside = new Map<number, string>();
+    writeBuildingColumn(m, 14, 30, (y, id) => inside.set(y, BLOCKS[id].name));
+    // Walls six high on ground 70: a floor at 73, the attic floor at 76, the roof above.
+    expect(inside.get(73)).toBe('minecraft:oak_planks');
+    expect(inside.get(76)).toBe('minecraft:oak_planks');
+    expect(inside.has(71)).toBe(false);
+    expect(inside.has(74)).toBe(false);
+  });
+
+  it('divides farmland into fields that differ, and grows something on most of them', () => {
+    const crops = new Map<number, number>();
+    let changes = 0;
+    for (let x = 0; x < 2000; x++) {
+      const roll = fieldRoll(3, x, 500, 1);
+      const crop = cropOf(roll);
+      crops.set(crop, (crops.get(crop) ?? 0) + 1);
+      if (x > 0 && fieldRoll(3, x - 1, 500, 1) !== roll) changes++;
+    }
+    // Fields about a hundred metres across: some fifteen to thirty along two kilometres.
+    expect(changes).toBeGreaterThan(10);
+    expect(changes).toBeLessThan(40);
+    expect(crops.size).toBeGreaterThanOrEqual(4);
+    // One field keeps one crop.
+    expect(fieldRoll(3, 100, 100, 1)).toBe(fieldRoll(3, 101, 101, 1));
+    expect(BLOCKS[topBlock(S.FARMLAND, 3, 100, 100)].name).toMatch(/farmland|grass_block|coarse_dirt/);
+  });
+});
+
+describe('roofs without gaps', () => {
+  it('leaves no slit between a cell of roof and the next, whatever the shape', () => {
+    const shapes: [number, number[]][] = [
+      [ROOF.GABLED, [5, 5, 30, 5, 30, 14, 14, 14, 14, 30, 5, 30, 5, 5]],
+      [ROOF.HIPPED, [5, 5, 31, 9, 27, 33, 12, 30, 5, 5]],
+      [ROOF.DOME, [8, 8, 30, 8, 30, 30, 8, 30, 8, 8]],
+      [ROOF.GABLED, [6, 10, 26, 4, 32, 22, 12, 28, 6, 10]],
+    ];
+    for (const [roofShape, ring] of shapes) {
+      const m = new WorldModel(40, 40, 1);
+      m.ground.fill(70);
+      placeBuildings(m, [{ id: 3, rings: [new Float32Array(ring)], kind: 'house', heightM: 0, levels: 2, roofShape }]);
+      const top = m.bTop[0];
+      /** The roofing of a column above the walls: lowest block, and how high its surface reaches. */
+      const roofOf = (x: number, z: number) => {
+        let lowest = Infinity;
+        const reach = writeBuildingColumn(m, x, z, (y, id) => {
+          if (y <= top) return;
+          if (y < lowest) lowest = y;
+          void id;
+        });
+        const slab = roofAt(m, z * m.w + x).shape === ROOF_SHAPE.SLAB;
+        return { lowest, surface: reach + (slab ? 0.5 : 1) };
+      };
+      for (let z = 1; z < 39; z++) {
+        for (let x = 1; x < 39; x++) {
+          if (m.bld[z * m.w + x] === 0) continue;
+          const here = roofOf(x, z);
+          for (const [nx, nz] of [
+            [x + 1, z],
+            [x, z + 1],
+            [x - 1, z],
+            [x, z - 1],
+          ]) {
+            if (m.bld[nz * m.w + nx] === 0) continue;
+            // The neighbour's roofing begins no higher than this cell's surface ends.
+            expect(roofOf(nx, nz).lowest, `shape ${roofShape} at ${x},${z} -> ${nx},${nz}`).toBeLessThanOrEqual(here.surface);
+          }
+        }
+      }
+    }
   });
 });

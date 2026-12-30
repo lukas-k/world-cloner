@@ -16,7 +16,8 @@ may not read directly.
 
 ## How it works
 
-1. The app downloads elevation tiles (Mapzen terrain tiles on AWS) and map
+1. The app downloads elevation tiles (Mapterhorn's laser surveys where it has
+   them, else the world-wide Mapzen terrain tiles on AWS) and map
    features for the selected rectangle from two places at once: detailed
    OpenStreetMap data (Overpass API) and OpenFreeMap vector tiles. The detailed
    data is used when it arrives within 12 seconds; otherwise the world is built
@@ -105,7 +106,8 @@ Each script says at its top how to call it.
   includes footprints by Microsoft, Google and Esri Community Maps contributors
 - Land cover: © [ESA WorldCover](https://esa-worldcover.org) project 2021, contains
   modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium (CC BY 4.0)
-- Elevation: [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
+- Elevation: [Mapterhorn](https://mapterhorn.com/attribution) (open laser surveys of many
+  countries) where available, else [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 - Base map and vector tiles: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org)
 - Search: [Nominatim](https://nominatim.org) on openstreetmap.org, used within its
   [usage policy](https://operations.osmfoundation.org/policies/nominatim/): searches run

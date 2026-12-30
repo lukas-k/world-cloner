@@ -34,6 +34,7 @@ export function buildQuery(bbox: Bbox, scale: number): string {
       `node["natural"="tree"]`,
       `node["highway"~"^(street_lamp|crossing)$"]`,
       `node["amenity"="bench"]`,
+      `node["entrance"]`,
       `way["man_made"="bridge"]`,
       `relation["man_made"="bridge"]["type"="multipolygon"]`,
     );

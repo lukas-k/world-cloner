@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { encode } from 'fast-png';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
-import { fetchElevation } from '../src/gen/elevation';
+import { fetchElevationBest } from '../src/gen/elevation';
 import { generateWorld } from '../src/gen/generate';
 import { type Landcover, packLandcover, readLandcover, unpackLandcover } from '../src/gen/landcover';
 import { fetchOsm } from '../src/gen/osm';
@@ -53,10 +53,10 @@ const tilePack = [
 ] as const;
 const [elevation, osmLoaded, tilesLoaded, overture, landcover] = await Promise.all([
   cached(
-    'elevation.bin',
-    () => fetchElevation(bbox, w, h, scale),
-    (value) => new Uint8Array(value.buffer),
-    (bytes) => new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+    'elevation2.bin',
+    () => fetchElevationBest(bbox, w, h, scale),
+    (value) => new Uint8Array([value.fine ? 1 : 0, 0, 0, 0, ...new Uint8Array(value.heights.buffer)]),
+    (bytes) => ({ fine: bytes[0] === 1, heights: new Float32Array(bytes.buffer.slice(bytes.byteOffset + 4, bytes.byteOffset + bytes.byteLength)) }),
   ),
   source === 'osm'
     ? cached<OsmElement[] | null>('osm.json', () => fetchOsm(bbox, scale), ...json<OsmElement[] | null>()).catch((err) => {
@@ -85,10 +85,11 @@ const [elevation, osmLoaded, tilesLoaded, overture, landcover] = await Promise.a
 ]);
 const osm = osmLoaded;
 const tiles = osm ? null : tilesLoaded;
+console.log(`elevation: ${elevation.fine ? 'laser surveys (Mapterhorn)' : 'world-wide tiles'}`);
 lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.length} map tiles` : 'no map data'}${overture ? `, ${overture.length} Overture tiles` : ''})`);
 
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
-const result = generateWorld({ bbox, scale, name, gameMode }, { elevation, osm, tiles, overture, landcover });
+const result = generateWorld({ bbox, scale, name, gameMode }, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover });
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
 

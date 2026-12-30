@@ -155,6 +155,8 @@ export interface Features {
   /** Places where people cross a road on painted stripes. */
   crossings?: { x: number; z: number }[];
   lamps?: { x: number; z: number }[];
+  /** Mapped doors of buildings. */
+  entrances?: { x: number; z: number }[];
   /** `facing` is the compass bearing people on the bench look, when mapped. */
   benches?: { x: number; z: number; facing?: number }[];
   coast: Float32Array[];
@@ -478,6 +480,7 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     crossings: [],
     lamps: [],
     benches: [],
+    entrances: [],
     coast: [],
     roadMeters: 0,
   };
@@ -499,6 +502,8 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
         const kind = tags.crossing ?? '';
         const paint = tags['crossing:markings'] ?? '';
         if ((paint !== '' && paint !== 'no') || kind === 'zebra' || kind === 'marked' || kind === 'uncontrolled' || kind === 'traffic_signals') f.crossings!.push({ x, z });
+      } else if (tags.entrance && tags.entrance !== 'no' && tags.entrance !== 'emergency' && tags.entrance !== 'exit') {
+        f.entrances!.push({ x, z });
       } else if (tags.amenity === 'bench') {
         const facing = tags.direction === undefined ? NaN : (COMPASS[tags.direction.toUpperCase()] ?? parseFloat(tags.direction));
         f.benches!.push({ x, z, facing: Number.isFinite(facing) ? facing : undefined });

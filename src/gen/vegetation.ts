@@ -1,5 +1,6 @@
 import * as B from './blocks';
 import { type Features, LEAF, S } from './features';
+import { CROP, cropOf, fieldRoll } from './materials';
 import { NO_WATER, type Tree, type WorldModel } from './model';
 import { hash2 } from './raster';
 import { isBarrier } from './structures';
@@ -10,7 +11,7 @@ export const TREE = { OAK: 0, BIRCH: 1, SPRUCE: 2, FRUIT: 3 } as const;
 export const TREE_RADIUS = 2;
 
 const FLOWERS = [B.DANDELION, B.POPPY, B.OXEYE_DAISY, B.CORNFLOWER];
-const CROPS = [B.WHEAT_RIPE, B.WHEAT_YOUNG, B.POTATOES, B.CARROTS, 0];
+const ROOTS = [B.POTATOES, B.CARROTS, B.BEETROOTS];
 const TOWN_BLOCKS = [B.BRICKS, B.WHITE_TERRACOTTA, B.RED_TERRACOTTA, B.STONE_BRICKS, B.LIGHT_GRAY_CONCRETE, B.BROWN_TERRACOTTA];
 
 /** Write a tree's blocks through `put`, in grid coordinates. Leaves first, so the trunk wins. */
@@ -229,9 +230,16 @@ export function scatterDecor(m: WorldModel) {
             d = roll < 420 ? B.SHORT_GRASS : roll < 520 ? B.FERN : 0;
           }
           break;
-        case S.FARMLAND:
-          d = CROPS[variant[i] % CROPS.length];
+        case S.FARMLAND: {
+          const field = fieldRoll(variant[i], x, z, scale);
+          const crop = cropOf(field);
+          if (crop === CROP.PASTURE) d = roll < 550 ? B.SHORT_GRASS : roll < 565 ? flower : 0;
+          else if (crop === CROP.RIPE) d = B.WHEAT_RIPE;
+          else if (crop === CROP.GREEN) d = B.WHEAT_YOUNG;
+          else if (crop === CROP.ROOTS) d = ROOTS[field % ROOTS.length];
+          else if (crop === CROP.RAPE) d = roll < 850 ? B.DANDELION : B.SHORT_GRASS;
           break;
+        }
         case S.URBAN: {
           // Houses as one- or two-block lumps; 2x2 clusters at 5 m per block.
           const cell = scale === 5 ? hash2(x >> 1, z >> 1, 41) : hash2(x, z, 41);

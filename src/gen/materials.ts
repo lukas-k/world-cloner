@@ -5,6 +5,27 @@ import { hash2, noise2 } from './raster';
 const EARTH = [B.COARSE_DIRT, B.DIRT_PATH, B.SAND, B.COARSE_DIRT, B.GRAVEL, B.DIRT_PATH];
 const YARDS = [B.ANDESITE, B.STONE, B.GRAVEL, B.COBBLESTONE, B.POLISHED_ANDESITE, B.SMOOTH_STONE, B.STONE_BRICKS];
 
+export const CROP = { PASTURE: 0, RIPE: 1, GREEN: 2, ROOTS: 3, FALLOW: 4, RAPE: 5 } as const;
+
+/**
+ * Which field a cell of farmland lies in, as a number from 0 to 99 that is the
+ * same all over one field. A mapped piece of farmland is usually many fields;
+ * they are cut as strips some 90 m by 160 m, turned differently in each piece.
+ */
+export function fieldRoll(variant: number, x: number, z: number, scale: number): number {
+  const angle = (variant % 16) * (Math.PI / 16);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const u = (x * cos + z * sin) * scale;
+  const v = (z * cos - x * sin) * scale;
+  return hash2(Math.floor(u / 90) + variant * 7, Math.floor(v / 160), 81) % 100;
+}
+
+/** What grows in a field: mostly grass and grain, some roots, the odd fallow strip and field of rape in flower. */
+export function cropOf(roll: number): number {
+  return roll < 30 ? CROP.PASTURE : roll < 55 ? CROP.RIPE : roll < 75 ? CROP.GREEN : roll < 87 ? CROP.ROOTS : roll < 94 ? CROP.FALLOW : CROP.RAPE;
+}
+
 /** What a road, a street or a path is surfaced with. */
 export function roadBlock(paved: number, x: number, z: number): number {
   switch (paved) {
@@ -25,12 +46,14 @@ export function roadBlock(paved: number, x: number, z: number): number {
 }
 
 /** The block on top of a column. */
-export function topBlock(cls: number, variant: number, x: number, z: number): number {
+export function topBlock(cls: number, variant: number, x: number, z: number, scale = 1): number {
   switch (cls) {
     case S.FOREST:
       return variant === LEAF.NEEDLE && hash2(x, z, 51) % 100 < 35 ? B.PODZOL : B.GRASS_BLOCK;
-    case S.FARMLAND:
-      return variant % 5 === 4 ? B.COARSE_DIRT : B.FARMLAND;
+    case S.FARMLAND: {
+      const crop = cropOf(fieldRoll(variant, x, z, scale));
+      return crop === CROP.PASTURE || crop === CROP.RAPE ? B.GRASS_BLOCK : crop === CROP.FALLOW ? B.COARSE_DIRT : B.FARMLAND;
+    }
     case S.SAND:
       return B.SAND;
     case S.ROCK: {

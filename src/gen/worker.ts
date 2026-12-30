@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 // Builds a world off the main thread: download the data, generate, hand back the zip.
 import { gridSize } from '../lib/geo';
-import { fetchElevation } from './elevation';
+import { fetchElevationBest } from './elevation';
 import { generateWorld, type GenerateOptions, type GenerateResult } from './generate';
 import { fetchLandcover } from './landcover';
 import { fetchOsm } from './osm';
@@ -45,7 +45,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const overtureLoading = opts.scale <= 2 ? fetchOverture(opts.bbox, undefined, bonus.signal).catch(() => null) : Promise.resolve(null);
     const landcoverLoading = fetchLandcover(opts.bbox, bonus.signal).catch(() => null);
     const [elevation, tiles] = await Promise.all([
-      fetchElevation(opts.bbox, w, h, opts.scale, (f) => {
+      fetchElevationBest(opts.bbox, w, h, opts.scale, (f) => {
         terrain = f;
         report();
       }),
@@ -64,7 +64,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const [overture, landcover] = await Promise.all([Promise.race([overtureLoading, soon]), Promise.race([landcoverLoading, soon])]);
     bonus.abort();
     // A world without any map data is still worth having; the result says so.
-    const result = generateWorld(opts, { elevation, osm, tiles, overture, landcover }, (stage, fraction) => {
+    const result = generateWorld(opts, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover }, (stage, fraction) => {
       post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
     });
     post({ type: 'done', result }, [result.zip.buffer as ArrayBuffer, result.preview.rgba.buffer as ArrayBuffer]);

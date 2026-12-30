@@ -1,6 +1,6 @@
 import * as B from './blocks';
 import { type BuildingFeature, type BuildingKind, ROOF, S } from './features';
-import { NO_WINDOW, type WorldModel } from './model';
+import { NO_WATER, NO_WINDOW, type WorldModel } from './model';
 import { edgeDistance, type Outline, outlineOf, rayDistance } from './outline';
 import { isGlass } from './palette';
 import { fillPolygon, hash2 } from './raster';
@@ -368,9 +368,11 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[], know
       m.bGlass.push(B.GLASS);
       m.bStyle.push(STYLE.SOLID);
       m.bPlinth.push(0);
+      m.bGroup.push(first + k);
       return;
     }
     const g = groups.get(root(k))!;
+    m.bGroup.push(first + root(k));
     raise(m, first + k + 1, p, Math.round(g.heightSum / g.cells), g, hanging, (tag) => tag > first && root(tag - 1 - first) === root(k));
   });
   return placed;
@@ -1063,7 +1065,8 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
       } else if (!blank && k < storeys) {
         switch (style) {
           case STYLE.HOUSE:
-            window = k % 3 === 2 && u % 2 === 0;
+            // In pairs, with a pier between: the middle of the front stays free for the door.
+            window = k % 3 === 2 && u % 3 !== 0;
             break;
           case STYLE.OFFICE:
             window = k % 3 !== 1 && u % 3 !== 0;
@@ -1087,19 +1090,35 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
     }
   }
 
+  if (!isWall && m.scale === 1 && (style === STYLE.HOUSE || style === STYLE.OFFICE || style === STYLE.CURTAIN)) {
+    // Floors inside, level with the bands of wall between the rows of windows.
+    const floor = style === STYLE.HOUSE ? B.OAK_PLANKS : B.SMOOTH_STONE;
+    const storeys = top - base;
+    for (let y = from + 1; y <= top; y++) {
+      const k = y - base;
+      const slab = style === STYLE.HOUSE ? k % 3 === 0 : style === STYLE.OFFICE ? k % 3 === 1 : k % 4 === 1;
+      if (slab && (k < storeys || (pitched && k === storeys))) put(y, floor);
+    }
+  }
+
   if (pitched) {
     if (isWall && style !== STYLE.CANOPY) {
       // Gable ends: the wall carries on up to the underside of the roof.
       const filling = (styleBits & GABLE_FLAG) !== 0 ? wall : roof;
       for (let fill = top + 1; fill < roofY; fill++) put(fill, filling);
-    } else if (level > 1) {
-      // A steep roof leaves gaps between one cell and the next: close them.
-      let low = level;
-      if (bld[i - 1] === tag) low = Math.min(low, m.roofH[i - 1] & ROOF_LEVEL_MASK);
-      if (bld[i + 1] === tag) low = Math.min(low, m.roofH[i + 1] & ROOF_LEVEL_MASK);
-      if (bld[i - w] === tag) low = Math.min(low, m.roofH[i - w] & ROOF_LEVEL_MASK);
-      if (bld[i + w] === tag) low = Math.min(low, m.roofH[i + w] & ROOF_LEVEL_MASK);
-      for (let fill = top + 2 + (isWall ? Math.max(0, level - 2) : low); fill < roofY; fill++) put(fill, roof);
+    } else if (level > 0) {
+      // Where the roof drops by more than its own thickness to the next cell, close the gap.
+      // A slab only reaches half way up its level, so the filling starts beside it, not above it.
+      let from = level;
+      for (const j of [i - 1, i + 1, i - w, i + w]) {
+        if (bld[j] !== tag) continue;
+        const lower = m.roofH[j] & ROOF_LEVEL_MASK;
+        if (lower >= level) continue;
+        const start = m.roofH[j] >> ROOF_SHAPE_SHIFT === ROOF_SHAPE.SLAB ? lower : lower + 1;
+        if (start < from) from = start;
+      }
+      if (isWall && level > 2) from = Math.min(from, level - 2);
+      for (let fill = top + 1 + from; fill < roofY; fill++) put(fill, roof);
     }
     put(roofY, roofBlock());
     return roofY;
@@ -1114,4 +1133,120 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
   }
   put(top, roof);
   return top;
+}
+
+/**
+ * A door for every building: where an entrance is mapped, there; otherwise in
+ * the wall nearest a street, as near the middle of that wall as the street
+ * allows. Doors stand at ground level, so a wall that meets the ground a step
+ * or more off is passed over.
+ */
+export function placeDoors(m: WorldModel, entrances: { x: number; z: number }[] = []) {
+  if (m.scale !== 1 || m.bBase.length === 0) return;
+  const { w, h, n, bld, surf, ground, waterTop } = m;
+
+  // How far every open cell is from a street or path, walking round houses and water.
+  const FAR = 200;
+  const reach = new Uint8Array(n).fill(FAR);
+  const queue = new Int32Array(n);
+  let tail = 0;
+  for (let i = 0; i < n; i++) {
+    const cls = surf[i];
+    if (bld[i] === 0 && (cls === S.ROAD || cls === S.PAVING || cls === S.PATH || cls === S.TRACK)) {
+      reach[i] = 0;
+      queue[tail++] = i;
+    }
+  }
+  for (let head = 0; head < tail; head++) {
+    const i = queue[head];
+    const d = reach[i] + 1;
+    if (d >= FAR) continue;
+    const x = i % w;
+    const step = (j: number) => {
+      if (reach[j] <= d || bld[j] !== 0 || waterTop[j] !== NO_WATER) return;
+      reach[j] = d;
+      queue[tail++] = j;
+    };
+    if (x > 0) step(i - 1);
+    if (x < w - 1) step(i + 1);
+    if (i >= w) step(i - w);
+    if (i < n - w) step(i + w);
+  }
+
+  const SIDES: [number, number, number][] = [
+    [0, -1, 2],
+    [1, 0, 3],
+    [0, 1, 0],
+    [-1, 0, 1],
+  ];
+  /** The way out of a wall cell with the shortest walk to a street: [score, facing of the door], or null if it has none. */
+  const wayOut = (i: number): [number, number] | null => {
+    const tag = bld[i];
+    if (tag === 0 || m.bldFloor.has(i)) return null;
+    const b = tag - 1;
+    const style = m.bStyle[b] & 15;
+    if (style === STYLE.CANOPY || m.bTop[b] - m.bBase[b] < 3) return null;
+    const x = i % w;
+    const z = (i / w) | 0;
+    let best: [number, number] | null = null;
+    for (const [dx, dz, facing] of SIDES) {
+      const ox = x + dx;
+      const oz = z + dz;
+      if (ox < 0 || oz < 0 || ox >= w || oz >= h) continue;
+      const o = oz * w + ox;
+      if (bld[o] !== 0 || waterTop[o] !== NO_WATER || Math.abs(ground[o] - m.bBase[b]) > 1) continue;
+      const u = m.wallU[i];
+      const score = reach[o] + (u === NO_WINDOW ? 25 : Math.abs(u) * 0.7);
+      if (!best || score < best[0]) best = [score, facing];
+    }
+    return best;
+  };
+  const hang = (i: number, facing: number) => {
+    const b = bld[i] - 1;
+    const kind = B.DOORS[hash2(b, m.bGroup[b], 9) % B.DOORS.length];
+    const x = i % w;
+    const z = (i / w) | 0;
+    m.setVoxel(x, m.bBase[b] + 1, z, kind.lower[facing]);
+    m.setVoxel(x, m.bBase[b] + 2, z, kind.upper[facing]);
+  };
+
+  const served = new Set<number>();
+  for (const e of entrances) {
+    // The nearest wall cell with a way out, within two cells of the mapped spot.
+    let at = -1;
+    let facing = 0;
+    let nearest = Infinity;
+    const ex = Math.floor(e.x);
+    const ez = Math.floor(e.z);
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const x = ex + dx;
+        const z = ez + dz;
+        if (x < 0 || z < 0 || x >= w || z >= h) continue;
+        const out = wayOut(z * w + x);
+        if (!out) continue;
+        const d = (x + 0.5 - e.x) ** 2 + (z + 0.5 - e.z) ** 2;
+        if (d < nearest) {
+          nearest = d;
+          at = z * w + x;
+          facing = out[1];
+        }
+      }
+    }
+    if (at < 0) continue;
+    hang(at, facing);
+    served.add(m.bGroup[bld[at] - 1]);
+  }
+
+  const front = new Map<number, [number, number, number]>();
+  for (let i = 0; i < n; i++) {
+    if (bld[i] === 0) continue;
+    const group = m.bGroup[bld[i] - 1];
+    if (served.has(group)) continue;
+    const out = wayOut(i);
+    if (!out) continue;
+    const known = front.get(group);
+    if (!known || out[0] < known[0]) front.set(group, [out[0], i, out[1]]);
+  }
+  for (const [, i, facing] of front.values()) hang(i, facing);
 }

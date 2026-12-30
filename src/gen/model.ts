@@ -60,6 +60,8 @@ export class WorldModel {
   bRoof: number[] = [];
   bGlass: number[] = [];
   bStyle: number[] = [];
+  /** The building each entry belongs to: parts of one building share a number. */
+  bGroup: number[] = [];
   /** Block of the ground floor where it differs from the walls above, else 0. */
   bPlinth: number[] = [];
   /** How ordinary houses look in this part of the world. */

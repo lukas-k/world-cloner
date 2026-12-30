@@ -230,6 +230,13 @@ export const STONE_BRICK_WALL = joined('stone_brick_wall', 0x7d7d7d, true);
 export const BRICK_WALL = joined('brick_wall', 0x9a5f4d, true);
 export const ANDESITE_WALL = joined('andesite_wall', 0x8f8f8e, true);
 
+/** A door as its lower and upper half, each for the four ways it can face (north, east, south, west). */
+function door(name: string, color: number): { lower: number[]; upper: number[] } {
+  const half = (which: string) => ['north', 'east', 'south', 'west'].map((facing) => def(name, color, { facing, half: which, hinge: 'left', open: 'false', powered: 'false' }));
+  return { lower: half('lower'), upper: half('upper') };
+}
+export const DOORS = [door('oak_door', 0x8f7748), door('spruce_door', 0x6a5030), door('dark_oak_door', 0x4a3520)];
+
 export const LANTERN = def('lantern', 0xf2c15a, { hanging: 'false', waterlogged: 'false' });
 
 export const BLOCKS: readonly BlockDef[] = defs;

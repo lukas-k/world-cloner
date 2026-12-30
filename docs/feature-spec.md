@@ -43,6 +43,9 @@ does not work without it.
 | Regional looks for unmapped houses                           | 4     | 2    | Most houses carry no word on colour or roof. One palette for the whole world made Zermatt's chalets orange brick.                                    |
 | Streets: surfaces, pavements, markings, crossings, lamps     | 4     | 3    | Roads were one dark band. At walking height the street is most of what a player sees.                                                                |
 | Bridges as structures: one deck, parapets, piers, arches     | 4     | 3    | A river bridge was a row of slabs on posts. Mapped arch, truss, suspension and cable-stayed bridges are built as such.                               |
+| Doors, paired windows, floors inside                         | 3     | 2    | Houses were shells without a way in. A door towards the street and a floor per storey make them places.                                              |
+| Fields with different crops                                  | 3     | 1    | Mapped farmland is one shape for many fields; as one crop, or as bare soil, it looked like nothing on earth.                                         |
+| Laser-survey elevation where it exists (Mapterhorn)          | 4     | 2    | 1 to 2 m instead of 10 to 30 m: road cuttings, banks and dikes are in the data. Much of Europe and North America has it.                             |
 | Terrain-only fallback when every map server fails            | 3     | 1    | Last resort; a clear notice beats an error.                                                                                                          |
 | Opens in Minecraft 1.18.2 and everything newer               | 5     | 2    | One format, upgraded by the game itself. Checked against real servers.                                                                               |
 
@@ -69,8 +72,13 @@ does not work without it.
 
 - Longest side: 2048 blocks (2 km at 1 m per block, 20 km at 10 m).
 - Buildings are drawn at 1 m and 2 m per block. At 5 m and 10 m towns become a texture.
-- Elevation data is 10 to 30 m resolution in most of the world. In downtowns with
-  very tall buildings the ground can be bumpy, because the survey saw roofs.
+- Elevation comes from laser surveys of 1 to 2 m where a country has published one
+  (much of Europe and North America); elsewhere it is 10 to 30 m, and in downtowns with
+  very tall buildings the ground can then be bumpy, because the survey saw roofs.
+- Inside, buildings have floors but no stairs, rooms or furniture. Each has one door
+  (more where entrances are mapped), in the wall nearest a street.
+- Which crop grows in which field is chance; that there are fields of about that size
+  is not.
 - Roofs follow the mapped shape (gabled, hipped, pyramidal, dome, lean-to and more)
   and height. Where no shape is mapped, houses get a gabled roof with the ridge along
   their length. Walls at an angle to the grid are stepped; that is what blocks do.

@@ -5,7 +5,7 @@ import { strToU8, zipSync, type Zippable } from 'fflate';
 import { type Bbox, gridSize, type Scale } from '../lib/geo';
 import { assemble } from './assemble';
 import { BLOCKS, WATER } from './blocks';
-import { placeBuildings, tallestBuilding } from './buildings';
+import { placeBuildings, placeDoors, tallestBuilding } from './buildings';
 import { VERSION_NAME } from './chunk';
 import { type OsmElement, parseOsm, S } from './features';
 import type { Landcover } from './landcover';
@@ -28,6 +28,8 @@ export interface GenerateOptions {
 export interface GenerateInputs {
   /** Elevation in metres per grid cell, row by row from the north-west corner. */
   elevation: Float32Array;
+  /** The elevation comes from laser surveys of a metre or two and needs little smoothing. */
+  fineElevation?: boolean;
   /** OpenStreetMap elements, the detailed source; null when they could not be loaded. */
   osm: OsmElement[] | null;
   /** Map tiles, used when there are no OpenStreetMap elements. */
@@ -92,7 +94,9 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   const m = new WorldModel(w, h, scale);
   m.elev.set(inputs.elevation);
   despike(m.elev, w, h, scale);
-  smooth(m.elev, w, h, scale === 1 ? 3 : scale === 2 ? 2 : 1, 2);
+  // Coarse data is stretched over many cells and steps where its own cells meet: blur that away. Fine data keeps its banks and cuttings.
+  if (inputs.fineElevation) smooth(m.elev, w, h, 1, 1);
+  else smooth(m.elev, w, h, scale === 1 ? 3 : scale === 2 ? 2 : 1, 2);
 
   // How houses and yards look here; mountain villages go by the height of the land.
   let heightSum = 0;
@@ -120,6 +124,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   progress('Raising buildings', 0.1);
   const buildings = scale <= 2 ? placeBuildings(m, features.buildings, known) : 0;
   buildBridges(m, features.bridges, features.bridgeAreas);
+  placeDoors(m, features.entrances);
 
   progress('Planting trees', 0.16);
   scatterDecor(m);
@@ -311,7 +316,8 @@ function readme(opts: GenerateOptions, w: number, h: number): string {
     `footprints by Microsoft, Google and Esri Community Maps contributors.`,
     `Land cover: (c) ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021)`,
     `processed by the ESA WorldCover consortium, CC BY 4.0.`,
-    `Elevation data: Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,
+    `Elevation data: Mapterhorn (https://mapterhorn.com/attribution) where it has laser surveys, else`,
+    `Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,
     ``,
   ].join('\r\n');
 }
