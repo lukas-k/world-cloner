@@ -1,6 +1,6 @@
 // Ground shape: heights, water, sea and what covers each column.
 import { MAX_Y, MIN_Y } from './blocks';
-import { type Features, type Grid, LEAF, S, WATER_FLOWING } from './features';
+import { type BuildingFeature, type Features, type Grid, LEAF, type LineFeature, PAVED, S, WATER_FLOWING } from './features';
 import { COVER, type Landcover } from './landcover';
 import { NO_WATER, type WorldModel } from './model';
 import { drawLine, fillPolygon, hash2, noise2 } from './raster';
@@ -140,9 +140,18 @@ export function smooth(data: Float32Array, w: number, h: number, radius: number,
   }
 }
 
-/** Paint land cover, water and roads into the surface grid. */
-export function paintSurface(m: WorldModel, f: Features) {
-  const { w, h, surf, variant } = m;
+/** Width of the pavement beside a road, in cells. */
+function sidewalkWidth(l: LineFeature, scale: number): number {
+  if (!l.sidewalk || l.cls !== S.ROAD) return 0;
+  return scale === 1 ? (l.width >= 7 ? 2 : 1) : l.width >= 5 ? 1 : 0;
+}
+
+/**
+ * Paint land cover, water and roads into the surface grid. `buildings` says
+ * where houses stand, which is where streets have pavements.
+ */
+export function paintSurface(m: WorldModel, f: Features, buildings: BuildingFeature[] = f.buildings) {
+  const { w, h, surf, variant, scale } = m;
   for (const a of f.areas) {
     fillPolygon(a.rings, w, h, (x0, x1, z) => {
       const row = z * w;
@@ -160,13 +169,153 @@ export function paintSurface(m: WorldModel, f: Features) {
     });
   }
   markSea(m, f.coast);
+
+  // Pavements go down first, so that every carriageway is painted over them.
+  if (scale <= 2 && f.lines.some((l) => l.sidewalk === 1 || l.sidewalk === 2)) {
+    // A coarse count of houses: a street has pavements where some stand nearby.
+    const BLOCK = Math.max(8, Math.round(32 / scale));
+    const gw = Math.ceil(w / BLOCK);
+    const gh = Math.ceil(h / BLOCK);
+    const houses = new Uint16Array(gw * gh);
+    for (const b of buildings) {
+      const r = b.rings[0];
+      if (!r || r.length < 2) continue;
+      const gx = Math.floor(r[0] / BLOCK);
+      const gz = Math.floor(r[1] / BLOCK);
+      if (gx >= 0 && gz >= 0 && gx < gw && gz < gh) houses[gz * gw + gx]++;
+    }
+    const lined = (x: number, z: number) => {
+      const gx = Math.floor(x / BLOCK);
+      const gz = Math.floor(z / BLOCK);
+      let count = 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (gx + dx >= 0 && gz + dz >= 0 && gx + dx < gw && gz + dz < gh) count += houses[(gz + dz) * gw + gx + dx];
+      return count >= 4;
+    };
+    for (const l of f.lines) {
+      const extra = sidewalkWidth(l, scale);
+      if (extra === 0) continue;
+      drawLine(l.pts, l.width + 2 * extra, w, h, (x, z) => {
+        const i = z * w + x;
+        const cls = surf[i];
+        if (cls === S.ROAD || cls === S.PAVING || cls === S.RAIL || cls === S.WATER || cls === S.SEA || cls === S.PIER || cls === S.PITCH) return;
+        if (l.sidewalk === 1 && !lined(x, z)) return;
+        surf[i] = S.PAVING;
+        variant[i] = PAVED.SIDEWALK;
+      });
+    }
+  }
+
   for (const l of f.lines) {
     drawLine(l.pts, l.width, w, h, (x, z) => {
       const i = z * w + x;
       // Piers stand in water; nothing else is drawn onto open sea.
       if (surf[i] === S.SEA && l.cls !== S.PIER) return;
       surf[i] = l.cls;
-      variant[i] = 0;
+      variant[i] = l.variant;
+    });
+  }
+
+  if (scale === 1) {
+    // A broken white line down the middle of the wider roads.
+    for (const l of f.lines) {
+      if (!l.marked) continue;
+      drawLine(l.pts, 1, w, h, (x, z, along) => {
+        const i = z * w + x;
+        if (surf[i] === S.ROAD && variant[i] === PAVED.ASPHALT && Math.floor(along / 3) % 2 === 0) variant[i] |= PAVED.MARKING;
+      });
+    }
+    // Zebra crossings: stripes along the road, side by side across it.
+    for (const c of f.crossings ?? []) {
+      let best: LineFeature | null = null;
+      let bestDistance = 4 * 4;
+      let dirX = 0;
+      let dirZ = 0;
+      for (const l of f.lines) {
+        if (l.cls !== S.ROAD || l.width < 3) continue;
+        const p = l.pts;
+        for (let k = 0; k + 3 < p.length; k += 2) {
+          const ex = p[k + 2] - p[k];
+          const ez = p[k + 3] - p[k + 1];
+          const len2 = ex * ex + ez * ez;
+          if (len2 === 0) continue;
+          let t = ((c.x - p[k]) * ex + (c.z - p[k + 1]) * ez) / len2;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const d = (c.x - p[k] - ex * t) ** 2 + (c.z - p[k + 1] - ez * t) ** 2;
+          if (d < bestDistance) {
+            bestDistance = d;
+            best = l;
+            const len = Math.sqrt(len2);
+            dirX = ex / len;
+            dirZ = ez / len;
+          }
+        }
+      }
+      if (!best) continue;
+      const half = best.width / 2;
+      const reach = Math.ceil(half) + 2;
+      const cx = Math.floor(c.x);
+      const cz = Math.floor(c.z);
+      for (let dz = -reach; dz <= reach; dz++) {
+        for (let dx = -reach; dx <= reach; dx++) {
+          const x = cx + dx;
+          const z = cz + dz;
+          if (x < 0 || z < 0 || x >= w || z >= h) continue;
+          // Where this cell lies along the road and across it.
+          const along = (x + 0.5 - c.x) * dirX + (z + 0.5 - c.z) * dirZ;
+          const across = (z + 0.5 - c.z) * dirX - (x + 0.5 - c.x) * dirZ;
+          if (Math.abs(along) > 1.5 || Math.abs(across) > half || Math.floor(across + 64.25) % 2 !== 0) continue;
+          const i = z * w + x;
+          if (surf[i] === S.ROAD) variant[i] |= PAVED.MARKING;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Make each road level from side to side. The land a road crosses slopes any
+ * way it likes, the road itself only along its length: its bed is cut into
+ * the slope on one side and banked up on the other.
+ */
+export function levelRoads(m: WorldModel, lines: LineFeature[]) {
+  const { w, h, surf, ground, scale } = m;
+  if (scale > 2) return;
+  const before = ground.slice();
+  const heights: number[] = [];
+  for (const l of lines) {
+    if ((l.cls !== S.ROAD && l.cls !== S.PAVING) || l.width < 3) continue;
+    // Heights along the middle of the road, evened out over a few cells.
+    heights.length = 0;
+    drawLine(l.pts, 1, w, h, (x, z, along) => {
+      const k = Math.round(along);
+      if (heights[k] === undefined) heights[k] = before[z * w + x];
+    });
+    if (heights.length < 2) continue;
+    let last = NaN;
+    for (let k = 0; k < heights.length; k++) {
+      if (heights[k] === undefined) heights[k] = last;
+      else last = heights[k];
+    }
+    const first = heights.find((v) => !Number.isNaN(v));
+    if (first === undefined) continue;
+    for (let k = 0; k < heights.length && Number.isNaN(heights[k]); k++) heights[k] = first;
+    const even = heights.map((_, k) => {
+      let sum = 0;
+      let count = 0;
+      for (let j = Math.max(0, k - 3); j <= Math.min(heights.length - 1, k + 3); j++) {
+        sum += heights[j];
+        count++;
+      }
+      return Math.round(sum / count);
+    });
+    const band = l.width + 2 * sidewalkWidth(l, scale);
+    drawLine(l.pts, band, w, h, (x, z, along) => {
+      const i = z * w + x;
+      const cls = surf[i];
+      if (cls !== S.ROAD && cls !== S.PAVING) return;
+      const target = even[Math.min(even.length - 1, Math.max(0, Math.round(along)))];
+      // Not across a cliff: where the land falls away faster than that, the road keeps to it.
+      if (Math.abs(target - before[i]) <= 3) ground[i] = target;
     });
   }
 }

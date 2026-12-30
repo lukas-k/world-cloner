@@ -1,9 +1,28 @@
 import * as B from './blocks';
-import { LEAF, S } from './features';
+import { LEAF, PAVED, S } from './features';
 import { hash2, noise2 } from './raster';
 
 const EARTH = [B.COARSE_DIRT, B.DIRT_PATH, B.SAND, B.COARSE_DIRT, B.GRAVEL, B.DIRT_PATH];
 const YARDS = [B.ANDESITE, B.STONE, B.GRAVEL, B.COBBLESTONE, B.POLISHED_ANDESITE, B.SMOOTH_STONE, B.STONE_BRICKS];
+
+/** What a road, a street or a path is surfaced with. */
+export function roadBlock(paved: number, x: number, z: number): number {
+  switch (paved) {
+    case PAVED.CONCRETE:
+      return B.LIGHT_GRAY_CONCRETE;
+    case PAVED.SETT:
+      return hash2(x, z, 60) % 100 < 20 ? B.ANDESITE : B.STONE_BRICKS;
+    case PAVED.COBBLE:
+      return hash2(x, z, 60) % 100 < 15 ? B.MOSSY_COBBLESTONE : B.COBBLESTONE;
+    case PAVED.GRAVEL:
+      return hash2(x, z, 60) % 100 < 25 ? B.COARSE_DIRT : B.GRAVEL;
+    case PAVED.SIDEWALK:
+      return B.SMOOTH_STONE;
+    default:
+      // Asphalt: lighter than black, greyer than stone.
+      return B.CYAN_TERRACOTTA;
+  }
+}
 
 /** The block on top of a column. */
 export function topBlock(cls: number, variant: number, x: number, z: number): number {
@@ -31,9 +50,10 @@ export function topBlock(cls: number, variant: number, x: number, z: number): nu
       return r < 45 ? B.GRASS_BLOCK : r < 80 ? B.LIGHT_GRAY_CONCRETE : B.GRAVEL;
     }
     case S.ROAD:
-      return B.GRAY_CONCRETE;
+      if (variant & PAVED.MARKING) return B.WHITE_CONCRETE;
+      return roadBlock(variant, x, z);
     case S.PAVING:
-      return B.POLISHED_ANDESITE;
+      return variant === PAVED.ASPHALT ? B.POLISHED_ANDESITE : roadBlock(variant, x, z);
     case S.PATH:
       return B.DIRT_PATH;
     case S.TRACK:

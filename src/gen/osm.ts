@@ -32,6 +32,10 @@ export function buildQuery(bbox: Bbox, scale: number): string {
       `way["man_made"="pier"]`,
       `way["barrier"~"^(hedge|wall|fence|retaining_wall|city_wall|guard_rail)$"]`,
       `node["natural"="tree"]`,
+      `node["highway"~"^(street_lamp|crossing)$"]`,
+      `node["amenity"="bench"]`,
+      `way["man_made"="bridge"]`,
+      `relation["man_made"="bridge"]["type"="multipolygon"]`,
     );
   } else {
     const roads =

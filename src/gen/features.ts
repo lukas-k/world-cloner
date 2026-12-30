@@ -63,8 +63,20 @@ export interface LineFeature {
   width: number;
   pts: Float32Array;
   bridge: boolean;
+  /** For roads and paths a PAVED value; for water, WATER_FLOWING. */
   variant: number;
+  /** Pavements beside a road: 2 where mapped, 1 wherever houses stand along it, 0 or absent for none. */
+  sidewalk?: number;
+  /** Wide enough, and of a kind, to have a line painted down its middle. */
+  marked?: boolean;
+  /** How a bridge is built, where mapped. */
+  structure?: BridgeStructure;
 }
+
+export type BridgeStructure = 'arch' | 'truss' | 'suspension' | 'cable-stayed';
+
+/** What a road or path is surfaced with. MARKING is added on cells that carry white paint. */
+export const PAVED = { ASPHALT: 0, CONCRETE: 1, SETT: 2, COBBLE: 3, GRAVEL: 4, SIDEWALK: 5, MARKING: 64 } as const;
 
 /** 'auto' means the source does not say; the kind is then guessed from size and height. */
 export type BuildingKind =
@@ -138,6 +150,13 @@ export interface Features {
   buildings: BuildingFeature[];
   trees: { x: number; z: number; leaf: number }[];
   treeRows: Float32Array[];
+  /** Outlines of whole bridges, where mapped: what lies inside is deck even between the carriageways. */
+  bridgeAreas?: { rings: Float32Array[]; structure?: BridgeStructure }[];
+  /** Places where people cross a road on painted stripes. */
+  crossings?: { x: number; z: number }[];
+  lamps?: { x: number; z: number }[];
+  /** `facing` is the compass bearing people on the bench look, when mapped. */
+  benches?: { x: number; z: number; facing?: number }[];
   coast: Float32Array[];
   roadMeters: number;
 }
@@ -149,22 +168,23 @@ export interface Grid {
   scale: number;
 }
 
+/** Carriageway widths in metres where neither a width nor a number of lanes is mapped. */
 const ROAD_WIDTH_M: Record<string, number> = {
-  motorway: 13,
-  trunk: 11,
-  primary: 10,
-  secondary: 9,
-  tertiary: 8,
-  unclassified: 6,
-  residential: 6,
-  living_street: 5,
-  road: 6,
-  motorway_link: 7,
-  trunk_link: 7,
-  primary_link: 7,
-  secondary_link: 6,
-  tertiary_link: 6,
-  service: 4,
+  motorway: 11,
+  trunk: 10,
+  primary: 9,
+  secondary: 8,
+  tertiary: 7,
+  unclassified: 5,
+  residential: 5,
+  living_street: 4,
+  road: 5,
+  motorway_link: 6,
+  trunk_link: 6,
+  primary_link: 6,
+  secondary_link: 5,
+  tertiary_link: 5,
+  service: 3,
   busway: 4,
   raceway: 8,
   pedestrian: 5,
@@ -175,6 +195,11 @@ const ROAD_WIDTH_M: Record<string, number> = {
   bridleway: 2,
   track: 3,
 };
+/** Streets that as a rule have pavements where houses line them. */
+const WALKED = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'road']);
+const SETT = new Set(['sett', 'paving_stones', 'paved', 'bricks', 'brick']);
+const COBBLE = new Set(['cobblestone', 'unhewn_cobblestone', 'pebblestone']);
+const GRAVEL = new Set(['gravel', 'fine_gravel', 'compacted']);
 const FOOT_ROADS = new Set(['pedestrian', 'footway', 'cycleway', 'steps']);
 const TRAIL_ROADS = new Set(['path', 'bridleway']);
 const UNPAVED = new Set(['unpaved', 'ground', 'dirt', 'earth', 'grass', 'gravel', 'fine_gravel', 'compacted', 'sand', 'mud', 'woodchips']);
@@ -393,6 +418,13 @@ function buildingShape(tags: Record<string, string>): Omit<BuildingFeature, 'id'
   };
 }
 
+function bridgeStructure(tags: Record<string, string>): BridgeStructure | undefined {
+  const structure = tags['bridge:structure'] ?? '';
+  if (structure === 'arch' || structure === 'truss' || structure === 'suspension' || structure === 'cable-stayed') return structure;
+  if (structure === 'simple-suspension') return 'suspension';
+  return undefined;
+}
+
 function isSkipped(tags: Record<string, string>): boolean {
   if (tags.tunnel && tags.tunnel !== 'no') return true;
   if (tags.covered === 'yes' || tags.indoor === 'yes') return true;
@@ -433,7 +465,22 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     return (x1 - x0) * (z1 - z0);
   };
 
-  const f: Features = { areas: [], lines: [], waterLines: [], bridges: [], barriers: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 };
+  const f: Features = {
+    areas: [],
+    lines: [],
+    waterLines: [],
+    bridges: [],
+    barriers: [],
+    buildings: [],
+    trees: [],
+    treeRows: [],
+    bridgeAreas: [],
+    crossings: [],
+    lamps: [],
+    benches: [],
+    coast: [],
+    roadMeters: 0,
+  };
   const widthBlocks = (meters: number) => Math.max(1, Math.round(meters / scale));
 
   for (const el of elements) {
@@ -441,8 +488,20 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     if (!tags) continue;
 
     if (el.type === 'node') {
-      if (tags.natural === 'tree' && el.lon !== undefined && el.lat !== undefined) {
-        f.trees.push({ x: (el.lon - bbox.west) * kx, z: (bbox.north - el.lat) * kz, leaf: leafOf(tags) });
+      if (el.lon === undefined || el.lat === undefined) continue;
+      const x = (el.lon - bbox.west) * kx;
+      const z = (bbox.north - el.lat) * kz;
+      if (tags.natural === 'tree') {
+        f.trees.push({ x, z, leaf: leafOf(tags) });
+      } else if (tags.highway === 'street_lamp') {
+        f.lamps!.push({ x, z });
+      } else if (tags.highway === 'crossing') {
+        const kind = tags.crossing ?? '';
+        const paint = tags['crossing:markings'] ?? '';
+        if ((paint !== '' && paint !== 'no') || kind === 'zebra' || kind === 'marked' || kind === 'uncontrolled' || kind === 'traffic_signals') f.crossings!.push({ x, z });
+      } else if (tags.amenity === 'bench') {
+        const facing = tags.direction === undefined ? NaN : (COMPASS[tags.direction.toUpperCase()] ?? parseFloat(tags.direction));
+        f.benches!.push({ x, z, facing: Number.isFinite(facing) ? facing : undefined });
       }
       continue;
     }
@@ -483,20 +542,40 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
         const tagged = parseFloat(tags.width ?? '');
         const lanes = parseFloat(tags.lanes ?? '');
         if (tagged > 0 && tagged < 60) meters = tagged;
-        else if (lanes > 0 && lanes < 12) meters = Math.max(meters, lanes * 3.3);
+        else if (lanes > 0 && lanes < 12) meters = Math.max(3, lanes * 3.3);
         let cls: number = S.ROAD;
+        const surface = tags.surface ?? '';
         if (highway === 'track') cls = S.TRACK;
         else if (TRAIL_ROADS.has(highway)) cls = S.PATH;
-        else if (FOOT_ROADS.has(highway)) cls = UNPAVED.has(tags.surface ?? '') ? S.PATH : S.PAVING;
-        const line: LineFeature = { cls, width: widthBlocks(meters), pts, bridge: !!tags.bridge && tags.bridge !== 'no', variant: 0 };
+        else if (FOOT_ROADS.has(highway)) cls = UNPAVED.has(surface) ? S.PATH : S.PAVING;
+        const paved =
+          surface === 'concrete' || surface.startsWith('concrete:')
+            ? PAVED.CONCRETE
+            : SETT.has(surface)
+              ? PAVED.SETT
+              : COBBLE.has(surface)
+                ? PAVED.COBBLE
+                : GRAVEL.has(surface) || UNPAVED.has(surface)
+                  ? PAVED.GRAVEL
+                  : PAVED.ASPHALT;
+        const line: LineFeature = { cls, width: widthBlocks(meters), pts, bridge: !!tags.bridge && tags.bridge !== 'no', variant: cls === S.ROAD || cls === S.PAVING ? paved : 0 };
+        if (cls === S.ROAD) {
+          const sidewalk = tags.sidewalk ?? tags['sidewalk:both'] ?? '';
+          if (sidewalk === 'both' || sidewalk === 'left' || sidewalk === 'right' || sidewalk === 'yes') line.sidewalk = 2;
+          else if (sidewalk === '' && WALKED.has(highway)) line.sidewalk = 1;
+          line.marked = line.width >= 7 && paved === PAVED.ASPHALT && highway !== 'pedestrian' && highway !== 'living_street';
+        }
+        if (line.bridge) line.structure = bridgeStructure(tags);
         (line.bridge ? f.bridges : f.lines).push(line);
-        if (cls === S.ROAD) f.roadMeters += clippedLength(pts, w, h) * scale;
+        // Streets people walk down count as roads; footpaths, cycle paths and steps do not.
+        if (cls === S.ROAD || highway === 'pedestrian') f.roadMeters += clippedLength(pts, w, h) * scale;
         continue;
       }
       const railway = tags.railway;
       if (railway === 'rail' || railway === 'light_rail' || railway === 'narrow_gauge' || railway === 'subway') {
         if (isSkipped(tags) || (tags.service === 'siding' && scale >= 5)) continue;
         const line: LineFeature = { cls: S.RAIL, width: widthBlocks(3.5), pts, bridge: !!tags.bridge && tags.bridge !== 'no', variant: 0 };
+        if (line.bridge) line.structure = bridgeStructure(tags);
         (line.bridge ? f.bridges : f.lines).push(line);
         continue;
       }
@@ -542,6 +621,10 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     if (!closed) continue;
 
     // --- Areas -----------------------------------------------------------
+    if (tags.man_made === 'bridge') {
+      f.bridgeAreas!.push({ rings, structure: bridgeStructure(tags) });
+      continue;
+    }
     const part = tags['building:part'];
     if (part && part !== 'no') {
       if (tags.location === 'underground') continue;

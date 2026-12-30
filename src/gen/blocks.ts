@@ -230,6 +230,8 @@ export const STONE_BRICK_WALL = joined('stone_brick_wall', 0x7d7d7d, true);
 export const BRICK_WALL = joined('brick_wall', 0x9a5f4d, true);
 export const ANDESITE_WALL = joined('andesite_wall', 0x8f8f8e, true);
 
+export const LANTERN = def('lantern', 0xf2c15a, { hanging: 'false', waterlogged: 'false' });
+
 export const BLOCKS: readonly BlockDef[] = defs;
 export const BLOCK_COUNT = defs.length;
 

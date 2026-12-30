@@ -13,8 +13,8 @@ import { buildLevelDat } from './level';
 import { lookAt } from './look';
 import { parseOverture } from './overture';
 import { NO_WATER, WorldModel } from './model';
-import { buildBridges, layRails, levelPiers, raiseBarriers } from './structures';
-import { applyHeights, applyLandcover, despike, fillDefaultSurface, fitVertical, paintSurface, shapeWater, smooth } from './terrain';
+import { buildBridges, layRails, levelPiers, placeStreetFurniture, raiseBarriers } from './structures';
+import { applyHeights, applyLandcover, despike, fillDefaultSurface, fitVertical, levelRoads, paintSurface, shapeWater, smooth } from './terrain';
 import { parseTiles, type RawTile } from './tiles';
 import { plantTrees, scatterDecor } from './vegetation';
 
@@ -108,21 +108,23 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     features.buildings = known;
     known = [];
   }
-  paintSurface(m, features);
+  paintSurface(m, features, known.length > 0 ? [...features.buildings, ...known] : features.buildings);
   if (inputs.landcover) applyLandcover(m, inputs.landcover, grid, latitude);
   const fit = fitVertical(m, scale <= 2 ? Math.max(tallestBuilding(features.buildings, scale), tallestBuilding(known, scale)) : 0);
   applyHeights(m, fit);
+  levelRoads(m, features.lines);
   shapeWater(m, fit);
   levelPiers(m);
   fillDefaultSurface(m, latitude);
 
   progress('Raising buildings', 0.1);
   const buildings = scale <= 2 ? placeBuildings(m, features.buildings, known) : 0;
-  buildBridges(m, features.bridges);
+  buildBridges(m, features.bridges, features.bridgeAreas);
 
   progress('Planting trees', 0.16);
   scatterDecor(m);
   raiseBarriers(m, features.barriers);
+  placeStreetFurniture(m, features.lines, features.lamps ?? [], features.benches ?? []);
   layRails(m, features.lines);
   const trees = plantTrees(m, features, latitude);
 

@@ -41,6 +41,8 @@ does not work without it.
 | Land cover from satellite images (ESA WorldCover)            | 5     | 3    | The map says where houses and roads are, not what is between them. Without it every town stands on a lawn and gardens have no trees.                 |
 | Hedges, fences, garden walls and town walls                  | 3     | 2    | Mapped in many towns; they are what divides a street of houses into plots.                                                                           |
 | Regional looks for unmapped houses                           | 4     | 2    | Most houses carry no word on colour or roof. One palette for the whole world made Zermatt's chalets orange brick.                                    |
+| Streets: surfaces, pavements, markings, crossings, lamps     | 4     | 3    | Roads were one dark band. At walking height the street is most of what a player sees.                                                                |
+| Bridges as structures: one deck, parapets, piers, arches     | 4     | 3    | A river bridge was a row of slabs on posts. Mapped arch, truss, suspension and cable-stayed bridges are built as such.                               |
 | Terrain-only fallback when every map server fails            | 3     | 1    | Last resort; a clear notice beats an error.                                                                                                          |
 | Opens in Minecraft 1.18.2 and everything newer               | 5     | 2    | One format, upgraded by the game itself. Checked against real servers.                                                                               |
 
@@ -79,6 +81,10 @@ does not work without it.
 - Buildings mapped in parts (towers, naves, setbacks) are built part by part. An
   ornament floating above another part (a finial, a cross) is left out: a column of
   the world holds one body.
+- Pavements are laid where mapped, and otherwise along streets with houses on them.
+  Street lamps stand where mapped; where none are mapped in the whole area, one every
+  26 m on the pavements. Bridge piers stand at even distances, not where the real ones
+  are, and a bridge's structure is built only if it is mapped.
 - Trees outside mapped woods stand where satellite images of 2021 show tree cover, to
   10 m: the right gardens have trees, not the exact spot of each trunk. Mapped single
   trees are exact. A copy of the site served as plain files has no relay for this data

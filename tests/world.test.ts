@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BLOCKS, STONE_BRICKS } from '../src/gen/blocks';
 import { placeBuildings, ROOF_SHAPE, roofAt, writeBuildingColumn } from '../src/gen/buildings';
 import { buildQuery } from '../src/gen/osm';
-import { type BarrierFeature, type BuildingFeature, type OsmElement, parseLength, parseOsm, ROOF, S } from '../src/gen/features';
+import { type BarrierFeature, type BuildingFeature, type LineFeature, type OsmElement, parseLength, parseOsm, ROOF, S } from '../src/gen/features';
 import { generateWorld, safeFolderName } from '../src/gen/generate';
 import { type Look, lookAt } from '../src/gen/look';
 import { WorldModel } from '../src/gen/model';
@@ -11,8 +11,9 @@ import { parseColour, roofBlock, wallBlock } from '../src/gen/palette';
 import { type NbtValue, readNbt } from '../src/gen/nbt';
 import { drawLine, fillPolygon } from '../src/gen/raster';
 import { readRegionChunk } from '../src/gen/region';
-import { raiseBarriers } from '../src/gen/structures';
-import { fitVertical, markSea, treeLine } from '../src/gen/terrain';
+import { placeStreetFurniture, raiseBarriers } from '../src/gen/structures';
+import { topBlock } from '../src/gen/materials';
+import { fitVertical, levelRoads, markSea, paintSurface, treeLine } from '../src/gen/terrain';
 import { bboxAround, bboxSizeMeters, finestScaleFor, fitsScale, gridSize, metersPerDegree } from '../src/lib/geo';
 import { decodeSection } from './format.test';
 
@@ -203,7 +204,7 @@ describe('map features', () => {
     ]);
     expect(f.lines).toHaveLength(1);
     expect(f.lines[0].cls).toBe(S.ROAD);
-    expect(f.lines[0].width).toBe(6);
+    expect(f.lines[0].width).toBe(5);
     expect(f.bridges).toHaveLength(1);
     expect(f.waterLines).toHaveLength(1);
     expect(f.areas.map((a) => a.cls)).toEqual([S.FOREST, S.WATER]);
@@ -290,7 +291,7 @@ describe('generateWorld', () => {
   });
 
   it('paves the road, fills the lake and raises the building', () => {
-    expect(blockAt(ox + 30, 64, oz + 40)).toBe('minecraft:gray_concrete');
+    expect(blockAt(ox + 30, 64, oz + 40)).toBe('minecraft:cyan_terracotta');
     expect(blockAt(ox + 60, 63, oz + 15)).toBe('minecraft:water');
     expect(blockAt(ox + 60, 64, oz + 15)).toBe('minecraft:air');
     // Wall at the footprint edge, hollow inside, roof 12 blocks up.
@@ -817,5 +818,109 @@ describe('regional looks', () => {
     placeBuildings(m, [{ id: 5, rings: [box(10, 10, 20, 24)], kind: 'house', heightM: 0, roofShape: ROOF.GABLED }]);
     const top = (x: number) => writeBuildingColumn(m, x, 17, () => {});
     expect(top(14)).toBeGreaterThan(top(10) + 2);
+  });
+});
+
+describe('streets', () => {
+  const grid = { bbox: { west: 0, south: 0, east: 0.001, north: 0.001 }, w: 100, h: 100, scale: 1 };
+  const lon = (x: number) => (x / 100) * 0.001;
+  const lat = (z: number) => 0.001 - (z / 100) * 0.001;
+  const way = (id: number, tags: Record<string, string>, ...xz: number[]): OsmElement => ({
+    type: 'way',
+    id,
+    tags,
+    geometry: Array.from({ length: xz.length / 2 }, (_, k) => ({ lon: lon(xz[k * 2]), lat: lat(xz[k * 2 + 1]) })),
+  });
+  const node = (id: number, tags: Record<string, string>, x: number, z: number): OsmElement => ({ type: 'node', id, tags, lon: lon(x), lat: lat(z) });
+  const houses = Array.from({ length: 8 }, (_, k) => way(100 + k, { building: 'house' }, 8 + k * 11, 30, 16 + k * 11, 30, 16 + k * 11, 38, 8 + k * 11, 38, 8 + k * 11, 30));
+
+  function town(extra: OsmElement[] = []) {
+    const f = parseOsm(
+      [way(1, { highway: 'secondary', lanes: '2' }, 0, 50.5, 100, 50.5), way(2, { highway: 'residential', surface: 'sett' }, 50.5, 50, 50.5, 100), ...houses, ...extra],
+      grid,
+    );
+    const m = new WorldModel(100, 100, 1);
+    m.ground.fill(70);
+    paintSurface(m, f);
+    const top = (x: number, z: number) => BLOCKS[topBlock(m.surf[z * 100 + x], m.variant[z * 100 + x], x, z)].name.replace('minecraft:', '');
+    return { f, m, top };
+  }
+
+  it('surfaces roads as mapped, with pavements where houses line them and a line down the middle', () => {
+    const { f, top } = town();
+    // Two lanes are 6.6 m: seven blocks, z 47..53, with a pavement two wide either side.
+    expect(f.lines.find((l) => l.cls === S.ROAD && l.width === 7)).toBeDefined();
+    expect(top(20, 47)).toBe('cyan_terracotta');
+    expect(top(20, 46)).toBe('smooth_stone');
+    expect(top(20, 45)).toBe('smooth_stone');
+    expect(top(20, 44)).toBe('grass_block');
+    expect(top(20, 55)).toBe('smooth_stone');
+    // Painted in dashes of three.
+    expect([19, 20, 21, 22, 23, 24].map((x) => top(x, 50))).toEqual([
+      'white_concrete',
+      'white_concrete',
+      'cyan_terracotta',
+      'cyan_terracotta',
+      'cyan_terracotta',
+      'white_concrete',
+    ]);
+    // The side street is set in stone.
+    expect(top(50, 80)).toMatch(/stone_bricks|andesite/);
+  });
+
+  it('leaves a country road without pavements', () => {
+    const f = parseOsm([way(1, { highway: 'secondary' }, 0, 50.5, 100, 50.5)], grid);
+    const m = new WorldModel(100, 100, 1);
+    paintSurface(m, f);
+    expect(m.surf[45 * 100 + 20]).toBe(S.DEFAULT);
+  });
+
+  it('paints zebra crossings across the road', () => {
+    const { top } = town([node(50, { highway: 'crossing', crossing: 'zebra' }, 30, 50.5), node(51, { highway: 'crossing', crossing: 'unmarked' }, 70, 50.5)]);
+    // Stripes side by side from kerb to kerb, each running along the road.
+    const across = [47, 48, 49, 50, 51, 52, 53].map((z) => top(30, z));
+    expect(across).toEqual(['cyan_terracotta', 'white_concrete', 'cyan_terracotta', 'white_concrete', 'cyan_terracotta', 'white_concrete', 'cyan_terracotta']);
+    expect(top(70, 48)).toBe('cyan_terracotta');
+  });
+
+  it('counts streets people walk down as roads, but not footpaths', () => {
+    const f = parseOsm([way(1, { highway: 'pedestrian' }, 0, 50, 100, 50), way(2, { highway: 'footway' }, 0, 60, 100, 60), way(3, { highway: 'steps' }, 0, 70, 100, 70)], grid);
+    expect(f.roadMeters).toBeGreaterThan(95);
+    expect(f.roadMeters).toBeLessThan(115);
+  });
+
+  it('makes a road level from side to side where it runs along a slope', () => {
+    const m = new WorldModel(60, 40, 1);
+    // The land rises one block a cell to the south.
+    for (let z = 0; z < 40; z++) for (let x = 0; x < 60; x++) m.ground[z * 60 + x] = 60 + z;
+    const road: LineFeature = { cls: S.ROAD, width: 5, pts: new Float32Array([0, 20.5, 60, 20.5]), bridge: false, variant: 0 };
+    paintSurface(m, { areas: [], lines: [road], waterLines: [], bridges: [], barriers: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 });
+    levelRoads(m, [road]);
+    const across = [18, 19, 20, 21, 22].map((z) => m.ground[z * 60 + 30]);
+    expect(new Set(across).size).toBe(1);
+    expect(across[0]).toBe(80);
+    expect(m.ground[17 * 60 + 30]).toBe(77);
+  });
+
+  it('stands lamps beside the road and sets benches out', () => {
+    const extra = [
+      node(60, { highway: 'street_lamp' }, 20, 50.5),
+      node(61, { highway: 'street_lamp' }, 40, 44),
+      node(62, { highway: 'street_lamp' }, 60, 56),
+      node(63, { amenity: 'bench', direction: 'S' }, 70, 43.5),
+    ];
+    const { f, m } = town(extra);
+    placeStreetFurniture(m, f.lines, f.lamps!, f.benches!);
+    const lanterns = [...m.voxels.values()].flat().filter((v) => BLOCKS[v & 0xfff].name === 'minecraft:lantern');
+    expect(lanterns).toHaveLength(3);
+    // The one mapped in the middle of the road moved to its side.
+    for (let z = 47; z <= 53; z++) expect(m.decor[z * 100 + 20]).toBe(0);
+    expect(BLOCKS[m.decor[43 * 100 + 70]]).toMatchObject({ name: 'minecraft:oak_stairs', props: { facing: 'north' } });
+    // Where nobody mapped any, lamps stand on the pavements at intervals.
+    const plain = town();
+    placeStreetFurniture(plain.m, plain.f.lines, [], []);
+    const count = [...plain.m.voxels.values()].flat().filter((v) => BLOCKS[v & 0xfff].name === 'minecraft:lantern').length;
+    expect(count).toBeGreaterThanOrEqual(3);
+    expect(count).toBeLessThanOrEqual(8);
   });
 });

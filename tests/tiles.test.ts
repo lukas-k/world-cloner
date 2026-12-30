@@ -252,7 +252,7 @@ describe('bridges', () => {
       const cx = key % m.chunksX;
       const cz = (key / m.chunksX) | 0;
       for (const v of list) {
-        if ((v & 0xfff) !== B.GRAY_CONCRETE) continue;
+        if ((v & 0xfff) !== B.CYAN_TERRACOTTA) continue;
         const x = cx * 16 + ((v >> 12) & 15);
         const z = cz * 16 + ((v >> 16) & 15);
         if (z === 20) row[x] = (v >>> 20) + B.MIN_Y;
@@ -291,6 +291,119 @@ describe('bridges', () => {
       expect(row[x]!).toBeGreaterThanOrEqual(m.waterTop[20 * m.w + x] + 2);
     }
     expect(m.waterTop[20 * m.w + 50]).not.toBe(NO_WATER);
+  });
+});
+
+describe('bridges as structures', () => {
+  /** A river 200 wide between banks at 70, the water 12 below them. */
+  function river() {
+    const m = new WorldModel(260, 60, 1);
+    m.ground.fill(70);
+    for (let z = 0; z < m.h; z++) {
+      for (let x = 30; x < 230; x++) {
+        const i = z * m.w + x;
+        m.ground[i] = 52;
+        m.waterTop[i] = 58;
+        m.surf[i] = S.WATER;
+      }
+    }
+    return m;
+  }
+  const way = (cls: number, width: number, z: number, structure?: LineFeature['structure']): LineFeature => ({
+    cls,
+    width,
+    pts: new Float32Array([10.5, z, 250.5, z]),
+    bridge: true,
+    variant: 0,
+    structure,
+  });
+  /** Every extra block of the world as name -> list of [x, y, z]. */
+  function blocks(m: WorldModel) {
+    const out = new Map<string, [number, number, number][]>();
+    for (const [key, list] of m.voxels) {
+      const cx = key % m.chunksX;
+      const cz = (key / m.chunksX) | 0;
+      for (const v of list) {
+        const name = B.BLOCKS[v & 0xfff].name.replace('minecraft:', '');
+        if (!out.has(name)) out.set(name, []);
+        out.get(name)!.push([cx * 16 + ((v >> 12) & 15), (v >>> 20) + B.MIN_Y, cz * 16 + ((v >> 16) & 15)]);
+      }
+    }
+    return out;
+  }
+
+  it('carries one deck across the gap between two tracks when the bridge is mapped as a whole', () => {
+    const tracks = [way(S.RAIL, 4, 20.5), way(S.RAIL, 4, 32.5)];
+    const apart = river();
+    buildBridges(apart, tracks);
+    const whole = river();
+    buildBridges(whole, tracks, [{ rings: [new Float32Array([10, 18, 250, 18, 250, 35, 10, 35, 10, 18])] }]);
+    const deckAt = (m: WorldModel, x: number, z: number) => [...blocks(m).values()].flat().some(([bx, by, bz]) => bx === x && bz === z && by === 70);
+    expect(deckAt(apart, 120, 26)).toBe(false);
+    expect(deckAt(whole, 120, 26)).toBe(true);
+    // Parapets run along the outer edges only, joined into a line.
+    const bars = blocks(whole)
+      .get('iron_bars')!
+      .filter(([x, y]) => x === 120 && y === 71);
+    expect(bars.map(([, , z]) => z).sort((a, b) => a - b)).toEqual([18, 34]);
+    const voxel = [...whole.voxels.values()].flat().find((v) => B.BLOCKS[v & 0xfff].name === 'minecraft:iron_bars' && B.BLOCKS[v & 0xfff].props!.east === 'true');
+    expect(voxel).toBeDefined();
+  });
+
+  it('stands a long bridge on piers and a short one on its banks alone', () => {
+    const long = river();
+    buildBridges(long, [way(S.ROAD, 7, 30.5)]);
+    const piers = new Set(
+      blocks(long)
+        .get('stone_bricks')!
+        .filter(([, y]) => y === 60)
+        .map(([x]) => x),
+    );
+    // 240 long: seven or eight spans, so six or seven piers, each two or three cells thick.
+    expect(piers.size).toBeGreaterThanOrEqual(10);
+    expect(piers.size).toBeLessThanOrEqual(24);
+    const short = new WorldModel(60, 40, 1);
+    short.ground.fill(70);
+    for (let z = 0; z < 40; z++) for (let x = 25; x < 35; x++) short.ground[z * 60 + x] = 60;
+    buildBridges(short, [{ cls: S.PATH, width: 2, pts: new Float32Array([10.5, 20.5, 50.5, 20.5]), bridge: true, variant: 0 }]);
+    expect(blocks(short).has('stone_bricks')).toBe(false);
+    // A footbridge of planks with a wooden rail.
+    expect(blocks(short).has('oak_planks')).toBe(true);
+    expect(blocks(short).has('oak_fence')).toBe(true);
+  });
+
+  it('builds what is mapped: arches under a high deck, towers and cables over a suspension bridge', () => {
+    // (The river here is 18 below the deck: room for arches under it.)
+    const arched = river();
+    for (let i = 0; i < arched.n; i++) if (arched.waterTop[i] !== NO_WATER) arched.waterTop[i] = 53;
+    buildBridges(arched, [way(S.ROAD, 7, 30.5, 'arch')]);
+    const stone = blocks(arched).get('stone_bricks')!;
+    // Thick over the piers, thin at the crown: the stone under the deck reaches further down near a pier.
+    const depthAt = (x: number) => 70 - Math.min(...stone.filter(([bx, , bz]) => bx === x && bz === 30).map(([, y]) => y));
+    const depths = Array.from({ length: 200 }, (_, k) => depthAt(30 + k));
+    expect(Math.max(...depths)).toBeGreaterThanOrEqual(10);
+    expect(Math.min(...depths)).toBeLessThanOrEqual(2);
+
+    // Low over the water the arches stand above the deck instead, in far longer spans.
+    const low = river();
+    buildBridges(low, [way(S.RAIL, 6, 30.5)], [{ rings: [new Float32Array([10, 26, 250, 26, 250, 35, 10, 35, 10, 26])], structure: 'arch' }]);
+    const steel = blocks(low).get('light_gray_concrete')!;
+    expect(Math.max(...steel.map(([, y]) => y))).toBeGreaterThanOrEqual(70 + 15);
+    expect(new Set(steel.map(([, , z]) => z)).size).toBe(2);
+
+    const hung = river();
+    buildBridges(hung, [way(S.ROAD, 9, 30.5, 'suspension')]);
+    const tops = blocks(hung).get('stone_bricks')!;
+    // Two towers well above the deck, near a quarter and three quarters of the way across.
+    const tall = new Set(tops.filter(([, y]) => y >= 80).map(([x]) => x));
+    expect([...tall].some((x) => x > 60 && x < 90)).toBe(true);
+    expect([...tall].some((x) => x > 170 && x < 200)).toBe(true);
+    expect([...tall].some((x) => x > 100 && x < 160)).toBe(false);
+    // The cable sags between them: lowest in the middle.
+    const cable = blocks(hung).get('light_gray_concrete')!;
+    const heightAt = (x: number) => Math.max(...cable.filter(([bx]) => bx === x).map(([, y]) => y));
+    expect(heightAt(130)).toBeLessThan(heightAt(100));
+    expect(heightAt(130)).toBeLessThan(heightAt(160));
   });
 });
 

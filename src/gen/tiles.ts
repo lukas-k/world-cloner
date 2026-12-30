@@ -64,13 +64,13 @@ export async function fetchTiles(bbox: Bbox, scale: number, onProgress: (fractio
 }
 
 const ROAD_WIDTH_M: Record<string, number> = {
-  motorway: 13,
-  trunk: 11,
-  primary: 10,
-  secondary: 9,
-  tertiary: 8,
-  minor: 6,
-  service: 4,
+  motorway: 11,
+  trunk: 10,
+  primary: 9,
+  secondary: 8,
+  tertiary: 7,
+  minor: 5,
+  service: 3,
   busway: 4,
   bus_guideway: 4,
   raceway: 8,
@@ -252,7 +252,7 @@ export function parseTiles(tiles: RawTile[], grid: Grid): Features {
         if (scale >= 10 && !MAJOR.has(cls)) return;
         if (scale >= 5 && cls === 'service') return;
         surface = S.ROAD;
-        meters = p.ramp ? 7 : ROAD_WIDTH_M[cls];
+        meters = p.ramp ? 6 : ROAD_WIDTH_M[cls];
       } else {
         return;
       }
@@ -261,6 +261,11 @@ export function parseTiles(tiles: RawTile[], grid: Grid): Features {
       const bridge = p.brunnel === 'bridge';
       for (const pts of g.rings) {
         const line: LineFeature = { cls: surface, width: widthBlocks(meters), pts, bridge, variant: 0 };
+        if (surface === S.ROAD) {
+          // The tiles do not say where pavements are: wherever houses line a street that is not a through road.
+          if (cls === 'minor' || cls === 'tertiary' || cls === 'secondary' || cls === 'primary') line.sidewalk = 1;
+          line.marked = line.width >= 7 && !p.ramp;
+        }
         (bridge ? f.bridges : f.lines).push(line);
         if (surface === S.ROAD) f.roadMeters += lengthInside(pts, tile, bbox, kx, kz, w, h) * scale;
       }
