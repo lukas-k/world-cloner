@@ -2,7 +2,7 @@ import * as B from './blocks';
 import { LEAF, PAVED, S } from './features';
 import { hash2, noise2 } from './raster';
 
-const EARTH = [B.COARSE_DIRT, B.DIRT_PATH, B.SAND, B.COARSE_DIRT, B.GRAVEL, B.DIRT_PATH];
+const EARTH = [B.COARSE_DIRT, B.DIRT_PATH, B.COARSE_DIRT, B.DIRT_PATH, B.GRAVEL, B.DIRT_PATH, B.SAND];
 const YARDS = [B.ANDESITE, B.STONE, B.GRAVEL, B.COBBLESTONE, B.POLISHED_ANDESITE, B.SMOOTH_STONE, B.STONE_BRICKS];
 
 export const CROP = { PASTURE: 0, RIPE: 1, GREEN: 2, ROOTS: 3, FALLOW: 4, RAPE: 5 } as const;
@@ -91,7 +91,7 @@ export function topBlock(cls: number, variant: number, x: number, z: number, sca
       return B.SMOOTH_STONE;
     case S.YARD: {
       // Trodden earth where yards are not paved.
-      if (variant === 1) return EARTH[Math.min(EARTH.length - 1, Math.floor(noise2(x, z, 11, 59) * EARTH.length + (hash2(x, z, 57) % 100) / 100 - 0.5))] ?? EARTH[0];
+      if (variant === 1) return EARTH[Math.min(EARTH.length - 1, Math.max(0, Math.floor(noise2(x, z, 18, 59) * EARTH.length + (hash2(x, z, 57) % 100) / 200 - 0.25)))];
       // Each yard its own paving, with the odd stone of another kind in it.
       const kind = Math.floor(noise2(x, z, 14, 56) * YARDS.length * 0.999);
       return hash2(x, z, 57) % 100 < 14 ? YARDS[(kind + 1) % YARDS.length] : YARDS[kind];
