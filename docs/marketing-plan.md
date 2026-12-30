@@ -53,7 +53,7 @@ address `minecraft-world-cloner.vercel.app` keeps working.
 
 | Action                                                             | Reach | Effort | Why                                                                                                                          |
 | ------------------------------------------------------------------ | ----- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Own domain                                                         | 3     | 1      | Credible link. It did not lift the main map server's refusal (406, measured); full detail comes from the mirrors.            |
+| Own domain                                                         | 3     | 1      | Credible link. The main map server refused the site on 2026-12-28 (406) and answered it on 2026-12-30; mirrors cover both.   |
 | Link preview (title, text, picture)                                | 4     | 1      | Every share on every platform shows a picture of a world instead of a bare link. Done.                                       |
 | 3D pictures and a 22 second demo video                             | 5     | 2      | The product is visual; nobody clicks on a description of it. Done, in `marketing/media`.                                     |
 | Reddit: one post each in two or three fitting communities          | 5     | 2      | The largest gathering of the main audience. One good post can pass 1,000 views in a day.                                     |
