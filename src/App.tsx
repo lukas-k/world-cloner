@@ -150,9 +150,9 @@ export default function App() {
   const credits = (
     <footer className="credits">
       Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; buildings also from{' '}
-      <a href="https://overturemaps.org">Overture Maps Foundation</a>. Terrain from{' '}
-      <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>. Not an official Minecraft product; not approved by or associated with
-      Mojang or Microsoft. <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
+      <a href="https://overturemaps.org">Overture Maps Foundation</a>. Land cover © <a href="https://esa-worldcover.org">ESA WorldCover</a> project 2021, from Copernicus Sentinel
+      data. Terrain from <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>. Not an official Minecraft product; not approved by or
+      associated with Mojang or Microsoft. <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
     </footer>
   );
 

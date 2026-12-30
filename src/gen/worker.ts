@@ -3,6 +3,7 @@
 import { gridSize } from '../lib/geo';
 import { fetchElevation } from './elevation';
 import { generateWorld, type GenerateOptions, type GenerateResult } from './generate';
+import { fetchLandcover } from './landcover';
 import { fetchOsm } from './osm';
 import { fetchOverture } from './overture';
 import { fetchTiles } from './tiles';
@@ -39,9 +40,10 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         detail = 1;
         return elements;
       });
-    // Overture's buildings are a bonus: they get as long as everything else takes plus a little, no more.
+    // Overture's buildings and the land cover are a bonus: they get as long as everything else takes plus a little, no more.
     const bonus = new AbortController();
     const overtureLoading = opts.scale <= 2 ? fetchOverture(opts.bbox, undefined, bonus.signal).catch(() => null) : Promise.resolve(null);
+    const landcoverLoading = fetchLandcover(opts.bbox, bonus.signal).catch(() => null);
     const [elevation, tiles] = await Promise.all([
       fetchElevation(opts.bbox, w, h, opts.scale, (f) => {
         terrain = f;
@@ -58,10 +60,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const patience = new Promise<null>((resolve) => setTimeout(resolve, tiles ? Math.max(0, started + DETAIL_PATIENCE_MS - Date.now()) : 240_000, null));
     const osm = await Promise.race([osmLoading, patience]);
     giveUp.abort();
-    const overture = await Promise.race([overtureLoading, new Promise<null>((resolve) => setTimeout(resolve, 6_000, null))]);
+    const soon = new Promise<null>((resolve) => setTimeout(resolve, 6_000, null));
+    const [overture, landcover] = await Promise.all([Promise.race([overtureLoading, soon]), Promise.race([landcoverLoading, soon])]);
     bonus.abort();
     // A world without any map data is still worth having; the result says so.
-    const result = generateWorld(opts, { elevation, osm, tiles, overture }, (stage, fraction) => {
+    const result = generateWorld(opts, { elevation, osm, tiles, overture, landcover }, (stage, fraction) => {
       post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
     });
     post({ type: 'done', result }, [result.zip.buffer as ArrayBuffer, result.preview.rgba.buffer as ArrayBuffer]);

@@ -130,7 +130,7 @@ export function parseTiles(tiles: RawTile[], grid: Grid): Features {
   const { bbox, w, h, scale } = grid;
   const kx = w / (bbox.east - bbox.west);
   const kz = h / (bbox.north - bbox.south);
-  const f: Features = { areas: [], lines: [], waterLines: [], bridges: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 };
+  const f: Features = { areas: [], lines: [], waterLines: [], bridges: [], barriers: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 };
   const widthBlocks = (meters: number) => Math.max(1, Math.round(meters / scale));
   let serial = 0;
 

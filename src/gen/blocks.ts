@@ -204,6 +204,32 @@ export const ROOF_SETS: readonly RoofSet[] = [
   roofSet(WARPED_PLANKS, 'warped'),
 ];
 
+/**
+ * A fence, a garden wall or a row of bars in each of the sixteen ways it can
+ * join its neighbours. The game works these joints out when a block is placed
+ * by hand; in a written world they have to be right from the start. Index:
+ * north 1 + east 2 + south 4 + west 8.
+ */
+function joined(name: string, color: number, wall: boolean): number[] {
+  const ids: number[] = [];
+  for (let mask = 0; mask < 16; mask++) {
+    const side = (bit: number) => (wall ? (mask & bit ? 'low' : 'none') : mask & bit ? 'true' : 'false');
+    const props: Record<string, string> = { east: side(2), north: side(1), south: side(4), west: side(8), waterlogged: 'false' };
+    // A wall running straight through has no post; every other piece of wall does.
+    if (wall) props.up = mask === 5 || mask === 10 ? 'false' : 'true';
+    ids.push(def(name, color, props));
+  }
+  return ids;
+}
+
+export const OAK_FENCE = joined('oak_fence', 0xa5864f, false);
+export const SPRUCE_FENCE = joined('spruce_fence', 0x745533, false);
+export const IRON_BARS = joined('iron_bars', 0x8c8c8c, false);
+export const COBBLESTONE_WALL = joined('cobblestone_wall', 0x7b7b7b, true);
+export const STONE_BRICK_WALL = joined('stone_brick_wall', 0x7d7d7d, true);
+export const BRICK_WALL = joined('brick_wall', 0x9a5f4d, true);
+export const ANDESITE_WALL = joined('andesite_wall', 0x8f8f8e, true);
+
 export const BLOCKS: readonly BlockDef[] = defs;
 export const BLOCK_COUNT = defs.length;
 

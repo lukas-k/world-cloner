@@ -8,11 +8,12 @@ import { BLOCKS, WATER } from './blocks';
 import { placeBuildings, tallestBuilding } from './buildings';
 import { VERSION_NAME } from './chunk';
 import { type OsmElement, parseOsm, S } from './features';
+import type { Landcover } from './landcover';
 import { buildLevelDat } from './level';
 import { parseOverture } from './overture';
 import { NO_WATER, WorldModel } from './model';
-import { buildBridges, layRails, levelPiers } from './structures';
-import { applyHeights, despike, fillDefaultSurface, fitVertical, paintSurface, shapeWater, smooth } from './terrain';
+import { buildBridges, layRails, levelPiers, raiseBarriers } from './structures';
+import { applyHeights, applyLandcover, despike, fillDefaultSurface, fitVertical, paintSurface, shapeWater, smooth } from './terrain';
 import { parseTiles, type RawTile } from './tiles';
 import { plantTrees, scatterDecor } from './vegetation';
 
@@ -32,6 +33,8 @@ export interface GenerateInputs {
   tiles?: RawTile[] | null;
   /** Overture Maps building tiles: buildings nobody mapped by hand, and heights nobody tagged. */
   overture?: RawTile[] | null;
+  /** Land cover from satellite images: trees, sealed ground, fields where the map says nothing. */
+  landcover?: Landcover | null;
 }
 
 /** Where the buildings, roads and land cover came from. */
@@ -100,6 +103,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     known = [];
   }
   paintSurface(m, features);
+  if (inputs.landcover) applyLandcover(m, inputs.landcover, grid, latitude);
   const fit = fitVertical(m, scale <= 2 ? Math.max(tallestBuilding(features.buildings, scale), tallestBuilding(known, scale)) : 0);
   applyHeights(m, fit);
   shapeWater(m, fit);
@@ -112,6 +116,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
 
   progress('Planting trees', 0.16);
   scatterDecor(m);
+  raiseBarriers(m, features.barriers);
   layRails(m, features.lines);
   const trees = plantTrees(m, features, latitude);
 
@@ -296,6 +301,8 @@ function readme(opts: GenerateOptions, w: number, h: number): string {
     `(https://www.openstreetmap.org/copyright). Map tiles: OpenFreeMap, (c) OpenMapTiles.`,
     `Buildings also from Overture Maps Foundation (https://overturemaps.org), which includes`,
     `footprints by Microsoft, Google and Esri Community Maps contributors.`,
+    `Land cover: (c) ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021)`,
+    `processed by the ESA WorldCover consortium, CC BY 4.0.`,
     `Elevation data: Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,
     ``,
   ].join('\r\n');

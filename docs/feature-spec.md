@@ -38,6 +38,8 @@ does not work without it.
 | Second map source (vector tiles) when the detailed one fails | 5     | 3    | The public OpenStreetMap query servers are often busy and turn some websites away altogether. Without a fallback, worlds come out without buildings. |
 | Buildings mapped in parts, real roof shapes, mapped colours  | 5     | 4    | Landmarks are what people look for first. Built as one block, a cathedral is a glass tower.                                                          |
 | Buildings and heights from Overture Maps                     | 5     | 3    | Outside well-mapped regions most buildings are missing from OpenStreetMap, and most heights everywhere. Jaipur: 73 buildings mapped, 1,053 traced.   |
+| Land cover from satellite images (ESA WorldCover)            | 5     | 3    | The map says where houses and roads are, not what is between them. Without it every town stands on a lawn and gardens have no trees.                 |
+| Hedges, fences, garden walls and town walls                  | 3     | 2    | Mapped in many towns; they are what divides a street of houses into plots.                                                                           |
 | Terrain-only fallback when every map server fails            | 3     | 1    | Last resort; a clear notice beats an error.                                                                                                          |
 | Opens in Minecraft 1.18.2 and everything newer               | 5     | 2    | One format, upgraded by the game itself. Checked against real servers.                                                                               |
 
@@ -72,6 +74,10 @@ does not work without it.
 - Buildings mapped in parts (towers, naves, setbacks) are built part by part. An
   ornament floating above another part (a finial, a cross) is left out: a column of
   the world holds one body.
+- Trees outside mapped woods stand where satellite images of 2021 show tree cover, to
+  10 m: the right gardens have trees, not the exact spot of each trunk. Mapped single
+  trees are exact. A copy of the site served as plain files has no relay for this data
+  and builds without it.
 - Map data is OpenStreetMap: a place is as detailed as its mappers made it. Where few
   buildings are mapped, Overture Maps adds footprints traced from aerial imagery;
   those have a shape and sometimes a height, nothing more.

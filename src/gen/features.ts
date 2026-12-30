@@ -29,6 +29,10 @@ export const S = {
   PITCH: 21,
   PIER: 22,
   BUILDING: 23,
+  /** Sealed ground in a town that is neither road nor building: yards, forecourts, squares. */
+  YARD: 24,
+  /** Bare earth, sand or stones with little growing on it. */
+  BARE: 25,
 } as const;
 
 export const LEAF = { ANY: 0, NEEDLE: 1, BROAD: 2, MIXED: 3 } as const;
@@ -118,11 +122,19 @@ export interface BuildingFeature {
   merge?: boolean;
 }
 
+/** Something that fences ground off: a hedge, a wall, a fence, a town wall. */
+export interface BarrierFeature {
+  kind: 'hedge' | 'stone' | 'brick' | 'fence' | 'bars' | 'town';
+  heightM: number;
+  pts: Float32Array;
+}
+
 export interface Features {
   areas: AreaFeature[];
   lines: LineFeature[];
   waterLines: LineFeature[];
   bridges: LineFeature[];
+  barriers: BarrierFeature[];
   buildings: BuildingFeature[];
   trees: { x: number; z: number; leaf: number }[];
   treeRows: Float32Array[];
@@ -421,7 +433,7 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     return (x1 - x0) * (z1 - z0);
   };
 
-  const f: Features = { areas: [], lines: [], waterLines: [], bridges: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 };
+  const f: Features = { areas: [], lines: [], waterLines: [], bridges: [], barriers: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 };
   const widthBlocks = (meters: number) => Math.max(1, Math.round(meters / scale));
 
   for (const el of elements) {
@@ -503,6 +515,23 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
         const meters = tagged > 0 && tagged < 500 ? tagged : base;
         f.waterLines.push({ cls: S.WATER, width: widthBlocks(meters), pts, bridge: false, variant: WATER_FLOWING });
         continue;
+      }
+      const barrier = tags.barrier;
+      if (barrier && !tags.building && !isSkipped(tags)) {
+        const material = tags.material ?? tags['wall:material'] ?? '';
+        const fence = tags.fence_type ?? '';
+        let kind: BarrierFeature['kind'] | null = null;
+        if (barrier === 'hedge') kind = 'hedge';
+        else if (barrier === 'city_wall') kind = 'town';
+        else if (barrier === 'wall' || barrier === 'retaining_wall') kind = material === 'brick' || tags.wall === 'brick' ? 'brick' : 'stone';
+        else if (barrier === 'guard_rail') kind = 'bars';
+        else if (barrier === 'fence')
+          kind = /wood|split_rail|pole|paling|roundpole|slatted/.test(fence) ? 'fence' : /metal|railing|bars|chain|wire|net|electric|panel/.test(fence) ? 'bars' : 'fence';
+        if (kind) {
+          f.barriers.push({ kind, heightM: parseLength(tags.height), pts });
+          // A closed fence around a park, say, is still also the park.
+          if (!closed) continue;
+        }
       }
       if (tags.man_made === 'pier' && !closed) {
         f.lines.push({ cls: S.PIER, width: widthBlocks(3), pts, bridge: false, variant: 0 });

@@ -1,8 +1,9 @@
 // Ground shape: heights, water, sea and what covers each column.
 import { MAX_Y, MIN_Y } from './blocks';
-import { type Features, S, WATER_FLOWING } from './features';
+import { type Features, type Grid, LEAF, S, WATER_FLOWING } from './features';
+import { COVER, type Landcover } from './landcover';
 import { NO_WATER, type WorldModel } from './model';
-import { drawLine, fillPolygon, hash2 } from './raster';
+import { drawLine, fillPolygon, hash2, noise2 } from './raster';
 
 export interface VerticalFit {
   /** Metres of real height per block of world height. */
@@ -167,6 +168,70 @@ export function paintSurface(m: WorldModel, f: Features) {
       surf[i] = l.cls;
       variant[i] = 0;
     });
+  }
+}
+
+/**
+ * Let satellite land cover say what the map leaves open. Mapped land use
+ * always wins; the land cover fills the columns nothing claimed, and marks
+ * where tree crowns are, whatever the ground below them is mapped as.
+ */
+export function applyLandcover(m: WorldModel, cover: Landcover, grid: Grid, latitude: number) {
+  const { w, h, surf, variant, scale } = m;
+  const { bbox } = grid;
+  const canopy = (m.canopy = new Uint8Array(m.n));
+  const lonPerCell = (bbox.east - bbox.west) / w;
+  const latPerCell = (bbox.north - bbox.south) / h;
+  // The data comes in squares of 10 m. Reading it a little off, by an amount
+  // that wanders, turns the squares into shapes.
+  const wobble = (cover.step / lonPerCell) * 0.45;
+  const sandy = Math.abs(latitude) > 12 && Math.abs(latitude) < 38 ? 1 : 0;
+  for (let z = 0; z < h; z++) {
+    for (let x = 0; x < w; x++) {
+      const sx = x + 0.5 + (noise2(x, z, 9, 71) - 0.5) * 2 * wobble;
+      const sz = z + 0.5 + (noise2(x, z, 9, 72) - 0.5) * 2 * wobble;
+      const col = Math.floor((bbox.west + sx * lonPerCell - cover.west) / cover.step);
+      const row = Math.floor((cover.north - (bbox.north - sz * latPerCell)) / cover.step);
+      if (col < 0 || row < 0 || col >= cover.width || row >= cover.height) continue;
+      const cls = cover.data[row * cover.width + col];
+      const i = z * w + x;
+      if (cls === COVER.TREES || cls === COVER.MANGROVE) canopy[i] = 1;
+      if (surf[i] !== S.DEFAULT) continue;
+      switch (cls) {
+        case COVER.TREES:
+        case COVER.MANGROVE:
+          surf[i] = S.FOREST;
+          variant[i] = LEAF.ANY;
+          break;
+        case COVER.SHRUB:
+          surf[i] = S.SCRUB;
+          break;
+        case COVER.CROPS:
+          surf[i] = S.FARMLAND;
+          // Fields a few dozen metres across, each with its own crop.
+          variant[i] = hash2(Math.floor((x + noise2(x, z, 40, 73) * 60) / (70 / scale)), Math.floor((z + noise2(x, z, 40, 74) * 60) / (110 / scale)), 75) & 0xff;
+          break;
+        case COVER.BUILT:
+          surf[i] = scale >= 5 ? S.URBAN : S.YARD;
+          variant[i] = hash2(x, z, 76) & 0xff;
+          break;
+        case COVER.BARE:
+          surf[i] = S.BARE;
+          variant[i] = sandy;
+          break;
+        case COVER.SNOW:
+          surf[i] = S.SNOW;
+          break;
+        case COVER.WATER:
+          surf[i] = S.WATER;
+          variant[i] = 0;
+          break;
+        case COVER.WETLAND:
+          surf[i] = S.WETLAND;
+          break;
+        // Grass and moss stay open: altitude and slope decide below what grows there.
+      }
+    }
   }
 }
 
@@ -450,7 +515,7 @@ export function fillDefaultSurface(m: WorldModel, latitude: number) {
     for (let x = 0; x < w; x++) {
       const i = z * w + x;
       const cls = surf[i];
-      if (cls !== S.DEFAULT && cls !== S.GRASS && cls !== S.MEADOW && cls !== S.SCRUB) continue;
+      if (cls !== S.DEFAULT && cls !== S.GRASS && cls !== S.MEADOW && cls !== S.SCRUB && cls !== S.BARE) continue;
       const gx = (ground[z * w + Math.min(w - 1, x + 1)] - ground[z * w + Math.max(0, x - 1)]) / 2;
       const gz = (ground[Math.min(h - 1, z + 1) * w + x] - ground[Math.max(0, z - 1) * w + x]) / 2;
       const steep = gx * gx + gz * gz;

@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { BLOCKS, STONE_BRICKS } from '../src/gen/blocks';
 import { placeBuildings, ROOF_SHAPE, roofAt, writeBuildingColumn } from '../src/gen/buildings';
 import { buildQuery } from '../src/gen/osm';
-import { type BuildingFeature, type OsmElement, parseLength, parseOsm, ROOF, S } from '../src/gen/features';
+import { type BarrierFeature, type BuildingFeature, type OsmElement, parseLength, parseOsm, ROOF, S } from '../src/gen/features';
 import { generateWorld, safeFolderName } from '../src/gen/generate';
 import { WorldModel } from '../src/gen/model';
 import { parseColour, roofBlock, wallBlock } from '../src/gen/palette';
 import { type NbtValue, readNbt } from '../src/gen/nbt';
 import { drawLine, fillPolygon } from '../src/gen/raster';
 import { readRegionChunk } from '../src/gen/region';
+import { raiseBarriers } from '../src/gen/structures';
 import { fitVertical, markSea, treeLine } from '../src/gen/terrain';
 import { bboxAround, bboxSizeMeters, finestScaleFor, fitsScale, gridSize, metersPerDegree } from '../src/lib/geo';
 import { decodeSection } from './format.test';
@@ -656,5 +657,95 @@ describe('buildings in three dimensions', () => {
     expect(BLOCKS[f[1].roof!].name).toBe('minecraft:oxidized_cut_copper');
     expect(f[2]).toMatchObject({ levels: 3, heightM: 0, roofDirection: 45 });
     expect(f[3].roofShape).toBeUndefined();
+  });
+});
+
+describe('hedges, fences and walls', () => {
+  const line = (...xz: number[]) => new Float32Array(xz);
+  function fenced(barriers: BarrierFeature[], prepare: (m: WorldModel) => void = () => {}) {
+    const m = new WorldModel(40, 40, 1);
+    m.ground.fill(70);
+    prepare(m);
+    raiseBarriers(m, barriers);
+    const at = (x: number, z: number) => BLOCKS[m.decor[z * m.w + x]];
+    return { m, at };
+  }
+
+  it('joins a fence to its neighbours along its run and round its corners', () => {
+    // East along z = 10, then south along x = 20.
+    const { at } = fenced([{ kind: 'fence', heightM: 0, pts: line(5.5, 10.5, 20.5, 10.5, 20.5, 20.5) }]);
+    expect(at(10, 10)).toMatchObject({ name: 'minecraft:oak_fence', props: { east: 'true', west: 'true', north: 'false', south: 'false' } });
+    expect(at(5, 10).props).toMatchObject({ east: 'true', west: 'false' });
+    expect(at(20, 10).props).toMatchObject({ west: 'true', south: 'true', east: 'false', north: 'false' });
+    expect(at(20, 20).props).toMatchObject({ north: 'true', south: 'false' });
+    expect(at(10, 11).name).toBe('minecraft:air');
+  });
+
+  it('fills in the corners of a wall that runs at an angle, so it has no gaps', () => {
+    const { m, at } = fenced([{ kind: 'stone', heightM: 0, pts: line(5.5, 5.5, 25.5, 17.5) }]);
+    let pieces = 0;
+    for (let i = 0; i < m.n; i++) {
+      if (m.decor[i] === 0) continue;
+      pieces++;
+      const props = BLOCKS[m.decor[i]].props!;
+      // Every piece joins at least one other.
+      expect([props.north, props.east, props.south, props.west].filter((side) => side === 'low').length).toBeGreaterThanOrEqual(1);
+    }
+    expect(pieces).toBeGreaterThan(28);
+    expect(at(5, 5).name).toBe('minecraft:cobblestone_wall');
+    // A straight piece has no post, an end or corner piece does.
+    expect(at(5, 5).props!.up).toBe('true');
+  });
+
+  it('opens for roads, stops at houses and joins their walls', () => {
+    const { at } = fenced([{ kind: 'bars', heightM: 0, pts: line(2.5, 10.5, 35.5, 10.5) }], (m) => {
+      for (let z = 0; z < 40; z++) for (let x = 14; x < 18; x++) m.surf[z * m.w + x] = S.ROAD;
+      placeBuildings(m, [{ id: 1, rings: [new Float32Array([25, 5, 30, 5, 30, 15, 25, 15, 25, 5])], kind: 'house', heightM: 0, levels: 2 }]);
+    });
+    expect(at(13, 10)).toMatchObject({ name: 'minecraft:iron_bars', props: { west: 'true', east: 'false' } });
+    expect(at(15, 10).name).toBe('minecraft:air');
+    expect(at(24, 10).props).toMatchObject({ west: 'true', east: 'true' });
+    expect(at(27, 10).name).toBe('minecraft:air');
+  });
+
+  it('grows hedges of leaves and builds town walls with battlements', () => {
+    const { m, at } = fenced([
+      { kind: 'hedge', heightM: 2, pts: line(5.5, 5.5, 15.5, 5.5) },
+      { kind: 'town', heightM: 5, pts: line(5, 20, 35, 20) },
+    ]);
+    expect(at(10, 5).name).toBe('minecraft:oak_leaves');
+    expect(at(10, 20).name).toBe('minecraft:stone_bricks');
+    const voxels = [...m.voxels.values()].flat();
+    const heights = new Set(voxels.filter((v) => (v & 0xfff) === STONE_BRICKS).map((v) => (v >>> 20) - 64));
+    // Ground at 70: the wall reaches 75, every other block 76.
+    expect(Math.max(...heights)).toBe(76);
+    expect(voxels.some((v) => BLOCKS[v & 0xfff].name === 'minecraft:oak_leaves')).toBe(true);
+  });
+
+  it('reads barriers from OpenStreetMap', () => {
+    const grid = { bbox: { west: 0, south: 0, east: 0.001, north: 0.001 }, w: 100, h: 100, scale: 1 };
+    const way = (id: number, tags: Record<string, string>) => ({
+      type: 'way' as const,
+      id,
+      tags,
+      geometry: [
+        { lon: 0.0001, lat: 0.0001 * id },
+        { lon: 0.0005, lat: 0.0001 * id },
+      ],
+    });
+    const f = parseOsm(
+      [
+        way(1, { barrier: 'hedge', height: '2' }),
+        way(2, { barrier: 'wall', material: 'brick' }),
+        way(3, { barrier: 'fence', fence_type: 'chain_link' }),
+        way(4, { barrier: 'fence' }),
+        way(5, { barrier: 'city_wall' }),
+        way(6, { barrier: 'bollard' }),
+        way(7, { barrier: 'wall', tunnel: 'yes' }),
+      ],
+      grid,
+    );
+    expect(f.barriers.map((b) => b.kind)).toEqual(['hedge', 'brick', 'bars', 'fence', 'town']);
+    expect(f.barriers[0].heightM).toBe(2);
   });
 });

@@ -4,7 +4,8 @@
 
 Draw an area on a map and download it as a Minecraft: Java Edition world, with
 real terrain, buildings, roads, water and trees. Everything is generated in the
-browser; there is no backend.
+browser; the only server-side code is a relay for one data source that browsers
+may not read directly.
 
 **Try it: https://worldcloner.app**
 
@@ -23,6 +24,11 @@ browser; there is no backend.
    [the limits](docs/feature-spec.md#limits-worth-knowing)). Buildings also come
    from Overture Maps, which adds footprints traced from aerial imagery where
    nobody has mapped them by hand, and heights where nobody has tagged them.
+   Land cover from satellite images (ESA WorldCover, 10 m) fills in what the
+   map leaves open: where trees stand in gardens and along streams, which
+   ground in a town is sealed, what grows where no land use is mapped. Browsers
+   may not read those files directly, so the site asks its own `/api/landcover`,
+   a small function that passes the needed part on.
 2. A web worker turns them into a grid of columns: ground height, surface,
    water level, building, decoration (`src/gen`).
 3. The columns are written as Anvil chunks and region files, with a `level.dat`
@@ -34,6 +40,7 @@ browser; there is no backend.
 | `src/gen/tiles.ts`                                                   | The same from vector tiles (OpenMapTiles layers)           |
 | `src/gen/overture.ts`                                                | Buildings and their heights from Overture Maps             |
 | `src/gen/outline.ts`, `palette.ts`                                   | Wall directions of a footprint; colours to blocks          |
+| `src/gen/landcover.ts`, `api/landcover.ts`                           | Satellite land cover, and the relay that fetches it        |
 | `src/gen/terrain.ts`                                                 | Elevation cleanup, height fit, water, sea, default surface |
 | `src/gen/buildings.ts`, `vegetation.ts`, `structures.ts`             | Things standing on the ground                              |
 | `src/gen/assemble.ts`, `chunk.ts`, `region.ts`, `nbt.ts`, `level.ts` | The Minecraft file formats                                 |
@@ -96,6 +103,8 @@ Each script says at its top how to call it.
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL)
 - Buildings also from [Overture Maps Foundation](https://overturemaps.org), which
   includes footprints by Microsoft, Google and Esri Community Maps contributors
+- Land cover: © [ESA WorldCover](https://esa-worldcover.org) project 2021, contains
+  modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium (CC BY 4.0)
 - Elevation: [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 - Base map and vector tiles: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org)
 - Search: [Nominatim](https://nominatim.org) on openstreetmap.org, used within its

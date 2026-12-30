@@ -47,6 +47,8 @@ export class WorldModel {
    * corners and walls facing another building.
    */
   wallU: Int16Array;
+  /** 1 where satellite data shows tree crowns; null when there is no such data. */
+  canopy: Uint8Array | null = null;
   /** Cells of building parts that hang in the air: cell -> y of their lowest block. */
   bldFloor = new Map<number, number>();
 

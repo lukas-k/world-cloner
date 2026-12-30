@@ -30,6 +30,7 @@ export function buildQuery(bbox: Bbox, scale: number): string {
       `way["waterway"]`,
       `way["amenity"="parking"]`,
       `way["man_made"="pier"]`,
+      `way["barrier"~"^(hedge|wall|fence|retaining_wall|city_wall|guard_rail)$"]`,
       `node["natural"="tree"]`,
     );
   } else {

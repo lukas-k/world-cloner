@@ -2,6 +2,7 @@ import * as B from './blocks';
 import { type Features, LEAF, S } from './features';
 import { NO_WATER, type Tree, type WorldModel } from './model';
 import { hash2 } from './raster';
+import { isBarrier } from './structures';
 import { treeLine } from './terrain';
 
 export const TREE = { OAK: 0, BIRCH: 1, SPRUCE: 2, FRUIT: 3 } as const;
@@ -88,6 +89,7 @@ export function plantTrees(m: WorldModel, f: Features, latitude: number): number
       }
     }
     const i = z * w + x;
+    if (isBarrier(m.decor[i]) || m.decor[i] === B.STONE_BRICKS) return;
     m.decor[i] = 0;
     m.addTree({ x, z, y: ground[i], kind, seed: hash2(x, z, 23) & 0xffff }, TREE_RADIUS);
     planted++;
@@ -108,7 +110,39 @@ export function plantTrees(m: WorldModel, f: Features, latitude: number): number
     }
   };
   scatter(S.FOREST, scale === 1 ? 5 : 4, 12, 21);
-  scatter(S.PARK, scale === 1 ? 11 : 7, 45, 22);
+  const canopy = m.canopy;
+  if (canopy) {
+    // Satellite data shows where crowns are: trees in gardens, parks and
+    // fields stand where they really do, a little wider apart than in a wood.
+    const spacing = scale === 1 ? 6 : 4;
+    for (let gz = 0; gz * spacing < h; gz++) {
+      for (let gx = 0; gx * spacing < w; gx++) {
+        const r = hash2(gx, gz, 24);
+        if (r % 100 < 20) continue;
+        const x = gx * spacing + ((r >>> 8) % spacing);
+        const z = gz * spacing + ((r >>> 16) % spacing);
+        if (x >= w || z >= h) continue;
+        const i = z * w + x;
+        if (!canopy[i]) continue;
+        const cls = surf[i];
+        if (
+          cls === S.GRASS ||
+          cls === S.MEADOW ||
+          cls === S.PARK ||
+          cls === S.SCRUB ||
+          cls === S.FARMLAND ||
+          cls === S.WETLAND ||
+          cls === S.BARE ||
+          cls === S.PAVING ||
+          cls === S.YARD
+        ) {
+          plant(x, z, kindFor(LEAF.BROAD, x, z));
+        }
+      }
+    }
+  } else {
+    scatter(S.PARK, scale === 1 ? 11 : 7, 45, 22);
+  }
 
   // Orchards stand in rows.
   const row = scale === 1 ? 5 : 4;

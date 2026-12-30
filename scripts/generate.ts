@@ -7,6 +7,7 @@ import { encode } from 'fast-png';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { fetchElevation } from '../src/gen/elevation';
 import { generateWorld } from '../src/gen/generate';
+import { type Landcover, packLandcover, readLandcover, unpackLandcover } from '../src/gen/landcover';
 import { fetchOsm } from '../src/gen/osm';
 import { fetchOverture } from '../src/gen/overture';
 import type { OsmElement } from '../src/gen/features';
@@ -32,7 +33,7 @@ const lap = (label: string) => {
 
 // GAME_MODE=survival makes a survival world (default: creative).
 // MAP_SOURCE=osm (default: OpenStreetMap, map tiles if that fails) | tiles | none
-// OVERTURE=0 leaves out the buildings of Overture Maps.
+// OVERTURE=0 leaves out the buildings of Overture Maps, LANDCOVER=0 the satellite land cover.
 // INPUT_CACHE=<dir> keeps the downloaded data there and reuses it on the next run.
 const source = process.env.MAP_SOURCE ?? 'osm';
 const cacheDir = process.env.INPUT_CACHE;
@@ -50,7 +51,7 @@ const tilePack = [
   (value: RawTile[]) => strToU8(JSON.stringify(value.map((t) => ({ ...t, data: Buffer.from(t.data).toString('base64') })))),
   (bytes: Uint8Array) => (JSON.parse(strFromU8(bytes)) as (Omit<RawTile, 'data'> & { data: string })[]).map((t) => ({ ...t, data: new Uint8Array(Buffer.from(t.data, 'base64')) })),
 ] as const;
-const [elevation, osmLoaded, tilesLoaded, overture] = await Promise.all([
+const [elevation, osmLoaded, tilesLoaded, overture, landcover] = await Promise.all([
   cached(
     'elevation.bin',
     () => fetchElevation(bbox, w, h, scale),
@@ -70,13 +71,24 @@ const [elevation, osmLoaded, tilesLoaded, overture] = await Promise.all([
         console.warn(`Overture failed: ${err.message}`);
         return null;
       }),
+  process.env.LANDCOVER === '0'
+    ? null
+    : cached<Landcover | null>(
+        'landcover.bin',
+        () => readLandcover(bbox),
+        (value) => (value ? packLandcover(value) : new Uint8Array(0)),
+        (bytes) => (bytes.length ? unpackLandcover(bytes) : null),
+      ).catch((err) => {
+        console.warn(`Land cover failed: ${err.message}`);
+        return null;
+      }),
 ]);
 const osm = osmLoaded;
 const tiles = osm ? null : tilesLoaded;
 lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.length} map tiles` : 'no map data'}${overture ? `, ${overture.length} Overture tiles` : ''})`);
 
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
-const result = generateWorld({ bbox, scale, name, gameMode }, { elevation, osm, tiles, overture });
+const result = generateWorld({ bbox, scale, name, gameMode }, { elevation, osm, tiles, overture, landcover });
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
 

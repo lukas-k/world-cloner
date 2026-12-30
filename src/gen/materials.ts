@@ -1,6 +1,8 @@
 import * as B from './blocks';
 import { LEAF, S } from './features';
-import { hash2 } from './raster';
+import { hash2, noise2 } from './raster';
+
+const YARDS = [B.ANDESITE, B.STONE, B.GRAVEL, B.COBBLESTONE, B.POLISHED_ANDESITE, B.SMOOTH_STONE, B.STONE_BRICKS];
 
 /** The block on top of a column. */
 export function topBlock(cls: number, variant: number, x: number, z: number): number {
@@ -43,6 +45,14 @@ export function topBlock(cls: number, variant: number, x: number, z: number): nu
       return B.OAK_PLANKS;
     case S.BUILDING:
       return B.SMOOTH_STONE;
+    case S.YARD: {
+      // Each yard its own paving, with the odd stone of another kind in it.
+      const kind = Math.floor(noise2(x, z, 14, 56) * YARDS.length * 0.999);
+      return hash2(x, z, 57) % 100 < 14 ? YARDS[(kind + 1) % YARDS.length] : YARDS[kind];
+    }
+    case S.BARE:
+      if (variant === 1) return hash2(x, z, 58) % 100 < 12 ? B.SANDSTONE : B.SAND;
+      return [B.COARSE_DIRT, B.COARSE_DIRT, B.GRAVEL, B.DIRT][hash2(x, z, 58) % 4];
     default:
       return B.GRASS_BLOCK;
   }
@@ -60,6 +70,7 @@ export function fillBlock(cls: number): number {
     case S.PAVING:
     case S.RAIL:
     case S.BUILDING:
+    case S.YARD:
       return B.STONE;
     case S.SNOW:
       return B.SNOW_BLOCK;

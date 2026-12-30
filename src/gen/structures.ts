@@ -1,6 +1,6 @@
 // Things built on top of the terrain other than buildings: bridges, rails, piers.
 import * as B from './blocks';
-import { type LineFeature, S } from './features';
+import { type BarrierFeature, type LineFeature, S } from './features';
 import { NO_WATER, type WorldModel } from './model';
 import { drawLine } from './raster';
 
@@ -249,5 +249,103 @@ export function levelPiers(m: WorldModel) {
     if (x < w - 1) spread(i + 1);
     if (i >= w) spread(i - w);
     if (i < n - w) spread(i + w);
+  }
+}
+
+const HEDGE = 1;
+const JOINED: Record<Exclude<BarrierFeature['kind'], 'hedge' | 'town'>, number[]> = {
+  stone: B.COBBLESTONE_WALL,
+  brick: B.BRICK_WALL,
+  fence: B.OAK_FENCE,
+  bars: B.IRON_BARS,
+};
+const BARRIER_BLOCKS = new Set<number>([B.OAK_LEAVES, ...B.COBBLESTONE_WALL, ...B.BRICK_WALL, ...B.OAK_FENCE, ...B.IRON_BARS]);
+
+/** Whether the block standing on a column is part of a hedge, wall or fence (so nothing is planted in its place). */
+export function isBarrier(block: number): boolean {
+  return BARRIER_BLOCKS.has(block);
+}
+
+/**
+ * Hedges, garden walls, fences and town walls, where they are mapped. They
+ * stop for roads and paths, which is where the gates are.
+ */
+export function raiseBarriers(m: WorldModel, barriers: BarrierFeature[]) {
+  if (barriers.length === 0 || m.scale > 2) return;
+  const { w, h, surf, ground, decor, bld, waterTop, scale } = m;
+  const clear = (i: number) => {
+    const cls = surf[i];
+    return bld[i] === 0 && waterTop[i] === NO_WATER && cls !== S.ROAD && cls !== S.PAVING && cls !== S.PATH && cls !== S.TRACK && cls !== S.RAIL && cls !== S.SEA && cls !== S.PIER;
+  };
+  /** Kind of barrier per cell, as an index into `kinds` + 2; HEDGE for hedges. */
+  const kinds = Object.keys(JOINED) as (keyof typeof JOINED)[];
+  const mark = new Uint8Array(m.n);
+
+  for (const b of barriers) {
+    if (b.kind === 'town') {
+      // Stone, two blocks thick and several high, with battlements.
+      const height = Math.max(2, Math.round((b.heightM || 6) / scale));
+      drawLine(b.pts, 2, w, h, (x, z, along) => {
+        const i = z * w + x;
+        if (bld[i] !== 0 || waterTop[i] !== NO_WATER || surf[i] === S.ROAD || surf[i] === S.RAIL) return;
+        surf[i] = S.YARD;
+        decor[i] = B.STONE_BRICKS;
+        mark[i] = 0;
+        const top = ground[i] + height + (Math.floor(along) % 2 === 0 ? 1 : 0);
+        for (let y = ground[i] + 2; y <= top; y++) m.setVoxel(x, y, z, B.STONE_BRICKS);
+      });
+      continue;
+    }
+    const code = b.kind === 'hedge' ? HEDGE : kinds.indexOf(b.kind) + 2;
+    const tall = b.kind === 'hedge' ? b.heightM >= 1.8 * scale : b.heightM >= 2.2 * scale;
+    walkJoined(b.pts, w, h, (x, z) => {
+      const i = z * w + x;
+      if (!clear(i) || decor[i] === B.STONE_BRICKS) return;
+      mark[i] = code;
+      if (b.kind === 'hedge') {
+        decor[i] = B.OAK_LEAVES;
+        if (tall) m.setVoxel(x, ground[i] + 2, z, B.OAK_LEAVES);
+      }
+    });
+  }
+
+  // Fences and walls join whatever stands beside them: more of the same, or the wall of a house.
+  for (let z = 0; z < h; z++) {
+    for (let x = 0; x < w; x++) {
+      const i = z * w + x;
+      const code = mark[i];
+      if (code < 2) continue;
+      const joins = (dx: number, dz: number) => {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (nx < 0 || nz < 0 || nx >= w || nz >= h) return false;
+        const j = nz * w + nx;
+        return (mark[j] === code && Math.abs(ground[j] - ground[i]) <= 1) || (bld[j] !== 0 && m.bBase[bld[j] - 1] <= ground[i] + 1);
+      };
+      const mask = (joins(0, -1) ? 1 : 0) | (joins(1, 0) ? 2 : 0) | (joins(0, 1) ? 4 : 0) | (joins(-1, 0) ? 8 : 0);
+      decor[i] = JOINED[kinds[code - 2]][mask];
+    }
+  }
+}
+
+/** Walk a line cell by cell so that each cell shares a side with the next: fences cannot join across a corner. */
+function walkJoined(pts: Float32Array, w: number, h: number, visit: (x: number, z: number) => void) {
+  let lastX = NaN;
+  let lastZ = NaN;
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const dx = pts[i + 2] - pts[i];
+    const dz = pts[i + 3] - pts[i + 1];
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) * 2));
+    for (let s = 0; s <= steps; s++) {
+      const x = Math.floor(pts[i] + (dx * s) / steps);
+      const z = Math.floor(pts[i + 1] + (dz * s) / steps);
+      if (x === lastX && z === lastZ) continue;
+      const inGrid = (cx: number, cz: number) => cx >= 0 && cz >= 0 && cx < w && cz < h;
+      // Stepped diagonally: fill the corner in.
+      if (!Number.isNaN(lastX) && x !== lastX && z !== lastZ && Math.abs(x - lastX) === 1 && Math.abs(z - lastZ) === 1 && inGrid(x, lastZ)) visit(x, lastZ);
+      if (inGrid(x, z)) visit(x, z);
+      lastX = x;
+      lastZ = z;
+    }
   }
 }

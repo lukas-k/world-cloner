@@ -135,3 +135,22 @@ export function hash2(x: number, z: number, seed = 0): number {
   h ^= h >>> 16;
   return h >>> 0;
 }
+
+/**
+ * Smooth noise between 0 and 1 that changes over about `size` cells, for
+ * making edges and patches look grown rather than ruled.
+ */
+export function noise2(x: number, z: number, size: number, seed = 0): number {
+  const fx = x / size;
+  const fz = z / size;
+  const x0 = Math.floor(fx);
+  const z0 = Math.floor(fz);
+  const tx = fx - x0;
+  const tz = fz - z0;
+  const sx = tx * tx * (3 - 2 * tx);
+  const sz = tz * tz * (3 - 2 * tz);
+  const corner = (cx: number, cz: number) => (hash2(cx, cz, seed) & 0xffff) / 0xffff;
+  const top = corner(x0, z0) * (1 - sx) + corner(x0 + 1, z0) * sx;
+  const bottom = corner(x0, z0 + 1) * (1 - sx) + corner(x0 + 1, z0 + 1) * sx;
+  return top * (1 - sz) + bottom * sz;
+}
