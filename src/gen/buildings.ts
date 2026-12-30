@@ -373,13 +373,13 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[], know
       return;
     }
     const g = groups.get(root(k))!;
-    raise(m, first + k + 1, p, Math.round(g.heightSum / g.cells), g, hanging);
+    raise(m, first + k + 1, p, Math.round(g.heightSum / g.cells), g, hanging, (tag) => tag > first && root(tag - 1 - first) === root(k));
   });
   return placed;
 }
 
 /** Decide how one building, or one part of one, looks and prepare its plot. Its cells already carry `tag`. */
-function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Shared, hanging: Map<number, number>) {
+function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Shared, hanging: Map<number, number>, sameBuilding: (tag: number) => boolean) {
   const { w, bld, surf, ground, roofH, scale } = m;
   const { f, cells, x0, x1, z0, z1 } = plot;
   const seed = shared.seed;
@@ -542,7 +542,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
       if (air !== undefined) m.bldFloor.set(i, Math.min(top, base + Math.max(1, Math.round(air / scale))));
     }
   }
-  markFacades(m, tag, plot, outline);
+  markFacades(m, tag, plot, outline, sameBuilding);
 }
 
 interface RoofOptions {
@@ -915,10 +915,11 @@ function cellRuns(inside: Uint8Array, bw: number, bh: number, west: Float32Array
  * an even rhythm on walls at any angle instead of following the grid, and
  * leave corners and walls that face the building next door without windows.
  */
-function markFacades(m: WorldModel, tag: number, plot: Plot, outline: Outline | null) {
+function markFacades(m: WorldModel, tag: number, plot: Plot, outline: Outline | null, sameBuilding: (tag: number) => boolean) {
   const { w, h, bld, wallU } = m;
   const { x0, x1, z0, z1 } = plot;
-  const other = (x: number, z: number) => x >= 0 && z >= 0 && x < w && z < h && bld[z * w + x] !== 0 && bld[z * w + x] !== tag;
+  // A wall towards another building is blank; one that rises above a lower part of the same building has windows.
+  const other = (x: number, z: number) => x >= 0 && z >= 0 && x < w && z < h && bld[z * w + x] !== 0 && !sameBuilding(bld[z * w + x]);
   for (let z = z0; z <= z1; z++) {
     for (let x = x0; x <= x1; x++) {
       const i = z * w + x;

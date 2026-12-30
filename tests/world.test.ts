@@ -463,7 +463,7 @@ describe('buildings in three dimensions', () => {
     expect(m.bld[11 * m.w + 30]).not.toBe(0);
     expect(column(30, 11).top).toBeLessThanOrEqual(89);
     // Parts say nothing about themselves: they are stone like the church they belong to.
-    expect(column(20, 20).blocks.get(75)).toBe('minecraft:stone_bricks');
+    expect(column(10, 10).blocks.get(75)).toBe('minecraft:stone_bricks');
     expect(column(40 - 1, 20).blocks.get(72)).toBe('minecraft:stone_bricks');
   });
 
