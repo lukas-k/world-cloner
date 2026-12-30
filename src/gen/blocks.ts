@@ -96,7 +96,72 @@ function roofSet(block: number, base: string): RoofSet {
   return { block, stairs: stairs as RoofSet['stairs'], slab: def(`${base}_slab`, color, { type: 'bottom', waterlogged: 'false' }) };
 }
 
-/** Clay tile reds and oranges, weathered browns and slate. */
+// Walls and roofs of particular kinds of building.
+export const POLISHED_DIORITE = def('polished_diorite', 0xc1c1c3);
+export const DIORITE = def('diorite', 0xbdbcbd);
+export const CUT_SANDSTONE = def('cut_sandstone', 0xd9cc9e);
+export const RED_SANDSTONE = def('red_sandstone', 0xba631d);
+export const QUARTZ_BLOCK = def('quartz_block', 0xece6df);
+export const SMOOTH_QUARTZ = def('smooth_quartz', 0xece6df);
+export const BLACKSTONE = def('blackstone', 0x2a2329);
+export const POLISHED_BLACKSTONE_BRICKS = def('polished_blackstone_bricks', 0x302a31);
+export const DEEPSLATE_BRICKS = def('deepslate_bricks', 0x464646);
+export const COBBLED_DEEPSLATE = def('cobbled_deepslate', 0x4d4d50);
+export const POLISHED_DEEPSLATE = def('polished_deepslate', 0x484849);
+export const MOSSY_COBBLESTONE = def('mossy_cobblestone', 0x6e765f);
+export const MOSSY_STONE_BRICKS = def('mossy_stone_bricks', 0x737969);
+export const END_STONE_BRICKS = def('end_stone_bricks', 0xdbe0a2);
+export const PURPUR_BLOCK = def('purpur_block', 0xaa7eaa);
+export const PRISMARINE_BRICKS = def('prismarine_bricks', 0x63ac9e);
+export const DARK_PRISMARINE = def('dark_prismarine', 0x335b4b);
+export const CUT_COPPER = def('cut_copper', 0xbf6a50);
+export const WEATHERED_CUT_COPPER = def('weathered_cut_copper', 0x6d9a6e);
+export const OXIDIZED_CUT_COPPER = def('oxidized_cut_copper', 0x4f9a7e);
+export const BIRCH_PLANKS = def('birch_planks', 0xc0af79);
+export const JUNGLE_PLANKS = def('jungle_planks', 0xa07351);
+export const CRIMSON_PLANKS = def('crimson_planks', 0x653147);
+export const WARPED_PLANKS = def('warped_planks', 0x2b6963);
+export const TUFF = def('tuff', 0x6c6d66);
+export const CALCITE = def('calcite', 0xdfe0dc);
+export const DRIPSTONE_BLOCK = def('dripstone_block', 0x866b5c);
+export const BLACK_CONCRETE = def('black_concrete', 0x080a0f);
+export const BROWN_CONCRETE = def('brown_concrete', 0x603b1f);
+export const RED_CONCRETE = def('red_concrete', 0x8e2020);
+export const ORANGE_CONCRETE = def('orange_concrete', 0xe06100);
+export const YELLOW_CONCRETE = def('yellow_concrete', 0xf0af15);
+export const LIME_CONCRETE = def('lime_concrete', 0x5ea818);
+export const GREEN_CONCRETE = def('green_concrete', 0x495b24);
+export const CYAN_CONCRETE = def('cyan_concrete', 0x157788);
+export const LIGHT_BLUE_CONCRETE = def('light_blue_concrete', 0x2389c6);
+export const BLUE_CONCRETE = def('blue_concrete', 0x2c2e8f);
+export const PURPLE_CONCRETE = def('purple_concrete', 0x641f9c);
+export const MAGENTA_CONCRETE = def('magenta_concrete', 0xa9309f);
+export const PINK_CONCRETE = def('pink_concrete', 0xd5658e);
+export const BLACK_TERRACOTTA = def('black_terracotta', 0x251610);
+export const ORANGE_TERRACOTTA = def('orange_terracotta', 0xa15325);
+export const LIME_TERRACOTTA = def('lime_terracotta', 0x677534);
+export const GREEN_TERRACOTTA = def('green_terracotta', 0x4c532a);
+export const CYAN_TERRACOTTA = def('cyan_terracotta', 0x565b5b);
+export const LIGHT_BLUE_TERRACOTTA = def('light_blue_terracotta', 0x716c89);
+export const BLUE_TERRACOTTA = def('blue_terracotta', 0x4a3b5b);
+export const PURPLE_TERRACOTTA = def('purple_terracotta', 0x764656);
+export const MAGENTA_TERRACOTTA = def('magenta_terracotta', 0x95586c);
+export const PINK_TERRACOTTA = def('pink_terracotta', 0xa14e4e);
+export const GOLD_BLOCK = def('gold_block', 0xf6d03d);
+export const IRON_BLOCK = def('iron_block', 0xdcdcdc);
+export const WHITE_STAINED_GLASS = def('white_stained_glass', 0xe6ecef);
+export const LIGHT_GRAY_STAINED_GLASS = def('light_gray_stained_glass', 0xa0a4a8);
+export const BLUE_STAINED_GLASS = def('blue_stained_glass', 0x3b4fa8);
+export const PURPLE_STAINED_GLASS = def('purple_stained_glass', 0x7a43a8);
+export const YELLOW_STAINED_GLASS = def('yellow_stained_glass', 0xd8c84a);
+export const BROWN_STAINED_GLASS = def('brown_stained_glass', 0x6a4c35);
+export const BLACK_STAINED_GLASS = def('black_stained_glass', 0x222226);
+export const GREEN_STAINED_GLASS = def('green_stained_glass', 0x5a7a34);
+
+/**
+ * Everything that can cover a pitched roof. Most of it comes with stairs and
+ * a slab, so slopes of one block per block and of half a block can be laid.
+ */
 export const ROOF_SETS: readonly RoofSet[] = [
   roofSet(BRICKS, 'brick'),
   roofSet(RED_NETHER_BRICKS, 'red_nether_brick'),
@@ -105,6 +170,38 @@ export const ROOF_SETS: readonly RoofSet[] = [
   roofSet(DARK_OAK_PLANKS, 'dark_oak'),
   roofSet(NETHER_BRICKS, 'nether_brick'),
   roofSet(DEEPSLATE_TILES, 'deepslate_tile'),
+  roofSet(STONE, 'stone'),
+  roofSet(STONE_BRICKS, 'stone_brick'),
+  roofSet(COBBLESTONE, 'cobblestone'),
+  roofSet(MOSSY_COBBLESTONE, 'mossy_cobblestone'),
+  roofSet(MOSSY_STONE_BRICKS, 'mossy_stone_brick'),
+  roofSet(ANDESITE, 'andesite'),
+  roofSet(POLISHED_ANDESITE, 'polished_andesite'),
+  roofSet(DIORITE, 'diorite'),
+  roofSet(POLISHED_DIORITE, 'polished_diorite'),
+  roofSet(SANDSTONE, 'sandstone'),
+  roofSet(SMOOTH_SANDSTONE, 'smooth_sandstone'),
+  roofSet(RED_SANDSTONE, 'red_sandstone'),
+  roofSet(QUARTZ_BLOCK, 'quartz'),
+  roofSet(SMOOTH_QUARTZ, 'smooth_quartz'),
+  roofSet(BLACKSTONE, 'blackstone'),
+  roofSet(POLISHED_BLACKSTONE_BRICKS, 'polished_blackstone_brick'),
+  roofSet(DEEPSLATE_BRICKS, 'deepslate_brick'),
+  roofSet(COBBLED_DEEPSLATE, 'cobbled_deepslate'),
+  roofSet(POLISHED_DEEPSLATE, 'polished_deepslate'),
+  roofSet(END_STONE_BRICKS, 'end_stone_brick'),
+  roofSet(PURPUR_BLOCK, 'purpur'),
+  roofSet(PRISMARINE_BRICKS, 'prismarine_brick'),
+  roofSet(DARK_PRISMARINE, 'dark_prismarine'),
+  roofSet(CUT_COPPER, 'cut_copper'),
+  roofSet(WEATHERED_CUT_COPPER, 'weathered_cut_copper'),
+  roofSet(OXIDIZED_CUT_COPPER, 'oxidized_cut_copper'),
+  roofSet(OAK_PLANKS, 'oak'),
+  roofSet(SPRUCE_PLANKS, 'spruce'),
+  roofSet(BIRCH_PLANKS, 'birch'),
+  roofSet(JUNGLE_PLANKS, 'jungle'),
+  roofSet(CRIMSON_PLANKS, 'crimson'),
+  roofSet(WARPED_PLANKS, 'warped'),
 ];
 
 export const BLOCKS: readonly BlockDef[] = defs;

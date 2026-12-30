@@ -1,6 +1,7 @@
 import { MAX_Y, MIN_Y } from './blocks';
 
 export const NO_WATER = -32768;
+export const NO_WINDOW = 32767;
 
 /** One tree, stamped into chunks at write time rather than stored as blocks. */
 export interface Tree {
@@ -38,8 +39,16 @@ export class WorldModel {
   decor: Uint16Array;
   /** Building index + 1, or 0. */
   bld: Int32Array;
-  /** Extra roof height per building cell (pitched roofs). */
-  roofH: Uint8Array;
+  /** Level above the eaves and shape of the roof block per building cell (pitched roofs). */
+  roofH: Uint16Array;
+  /**
+   * Where a wall cell sits along its facade, counted in blocks from the middle
+   * of that facade, so windows and doors can be spaced evenly; NO_WINDOW for
+   * corners and walls facing another building.
+   */
+  wallU: Int16Array;
+  /** Cells of building parts that hang in the air: cell -> y of their lowest block. */
+  bldFloor = new Map<number, number>();
 
   // Per building.
   bBase: number[] = [];
@@ -72,7 +81,8 @@ export class WorldModel {
     this.waterTop = new Int16Array(this.n).fill(NO_WATER);
     this.decor = new Uint16Array(this.n);
     this.bld = new Int32Array(this.n);
-    this.roofH = new Uint8Array(this.n);
+    this.roofH = new Uint16Array(this.n);
+    this.wallU = new Int16Array(this.n);
   }
 
   inGrid(x: number, z: number): boolean {

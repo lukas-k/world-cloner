@@ -274,7 +274,7 @@ export function parseTiles(tiles: RawTile[], grid: Grid): Features {
         // 5 m is what the tiles say when nobody recorded a height; 0 leaves the guess to the builder.
         const stated = Number(p.render_height ?? 5);
         const height = stated === 5 ? 0 : stated - Number(p.render_min_height ?? 0);
-        f.buildings.push({ id: feature.id ?? -1 - serial++, rings: g.rings, kind: 'auto', heightM: Math.max(0, height), flatRoof: undefined, merge: true });
+        f.buildings.push({ id: feature.id ?? -1 - serial++, rings: g.rings, kind: 'auto', heightM: Math.max(0, height), merge: true });
       });
     }
   }

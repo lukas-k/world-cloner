@@ -1,14 +1,15 @@
 // Generate a world from the command line, the same way the web app does.
 //   npm run generate -- <west,south,east,north> [scale=1] [outDir=out] [name]
 // Writes <outDir>/<name>.zip, the unpacked world folder and a preview PNG.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { encode } from 'fast-png';
-import { unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { fetchElevation } from '../src/gen/elevation';
 import { generateWorld } from '../src/gen/generate';
 import { fetchOsm } from '../src/gen/osm';
-import { fetchTiles } from '../src/gen/tiles';
+import type { OsmElement } from '../src/gen/features';
+import { fetchTiles, type RawTile } from '../src/gen/tiles';
 import { gridSize, type Scale } from '../src/lib/geo';
 
 const [bboxArg, scaleArg = '1', outDir = 'out', name = 'Test World'] = process.argv.slice(2);
@@ -30,16 +31,40 @@ const lap = (label: string) => {
 
 // GAME_MODE=survival makes a survival world (default: creative).
 // MAP_SOURCE=osm (default: OpenStreetMap, map tiles if that fails) | tiles | none
+// INPUT_CACHE=<dir> keeps the downloaded data there and reuses it on the next run.
 const source = process.env.MAP_SOURCE ?? 'osm';
+const cacheDir = process.env.INPUT_CACHE;
+const cached = async <T>(file: string, load: () => Promise<T>, pack: (value: T) => Uint8Array, unpack: (bytes: Uint8Array) => T): Promise<T> => {
+  if (!cacheDir) return load();
+  const path = join(cacheDir, `${bboxArg}-${scale}-${file}`);
+  if (existsSync(path)) return unpack(readFileSync(path));
+  const value = await load();
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(path, pack(value));
+  return value;
+};
+const json = <T>() => [(value: T) => strToU8(JSON.stringify(value)), (bytes: Uint8Array) => JSON.parse(strFromU8(bytes)) as T] as const;
 const [elevation, osmLoaded, tilesLoaded] = await Promise.all([
-  fetchElevation(bbox, w, h, scale),
+  cached(
+    'elevation.bin',
+    () => fetchElevation(bbox, w, h, scale),
+    (value) => new Uint8Array(value.buffer),
+    (bytes) => new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+  ),
   source === 'osm'
-    ? fetchOsm(bbox, scale).catch((err) => {
+    ? cached<OsmElement[] | null>('osm.json', () => fetchOsm(bbox, scale), ...json<OsmElement[] | null>()).catch((err) => {
         console.warn(`OSM failed: ${err.message}`);
         return null;
       })
     : null,
-  source === 'none' ? null : fetchTiles(bbox, scale),
+  source === 'none'
+    ? null
+    : cached<RawTile[]>(
+        'tiles.json',
+        () => fetchTiles(bbox, scale),
+        (value) => strToU8(JSON.stringify(value.map((t) => ({ ...t, data: Buffer.from(t.data).toString('base64') })))),
+        (bytes) => (JSON.parse(strFromU8(bytes)) as (Omit<RawTile, 'data'> & { data: string })[]).map((t) => ({ ...t, data: new Uint8Array(Buffer.from(t.data, 'base64')) })),
+      ),
 ]);
 const osm = osmLoaded;
 const tiles = osm ? null : tilesLoaded;

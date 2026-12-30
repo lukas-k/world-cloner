@@ -1,11 +1,12 @@
 import { unzipSync, unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { BLOCKS } from '../src/gen/blocks';
+import { BLOCKS, STONE_BRICKS } from '../src/gen/blocks';
 import { placeBuildings, ROOF_SHAPE, roofAt, writeBuildingColumn } from '../src/gen/buildings';
 import { buildQuery } from '../src/gen/osm';
-import { type OsmElement, parseOsm, S } from '../src/gen/features';
+import { type BuildingFeature, type OsmElement, parseLength, parseOsm, ROOF, S } from '../src/gen/features';
 import { generateWorld, safeFolderName } from '../src/gen/generate';
 import { WorldModel } from '../src/gen/model';
+import { parseColour, roofBlock, wallBlock } from '../src/gen/palette';
 import { type NbtValue, readNbt } from '../src/gen/nbt';
 import { drawLine, fillPolygon } from '../src/gen/raster';
 import { readRegionChunk } from '../src/gen/region';
@@ -194,9 +195,9 @@ describe('map features', () => {
       },
     ];
     const f = parseOsm(elements, grid);
-    expect(f.buildings.map((b) => [b.kind, b.heightM])).toEqual([
-      ['house', 6],
-      ['apartments', 30],
+    expect(f.buildings.map((b) => [b.kind, b.heightM, b.levels])).toEqual([
+      ['house', 0, 2],
+      ['apartments', 30, 0],
     ]);
     expect(f.lines).toHaveLength(1);
     expect(f.lines[0].cls).toBe(S.ROAD);
@@ -352,7 +353,7 @@ describe('pitched roofs', () => {
   function house(rings: number[][], w = 40, h = 40) {
     const m = new WorldModel(w, h, 1);
     m.ground.fill(70);
-    const placed = placeBuildings(m, [{ id: 7, rings: rings.map((r) => new Float32Array(r)), kind: 'house', heightM: 6, flatRoof: false }]);
+    const placed = placeBuildings(m, [{ id: 7, rings: rings.map((r) => new Float32Array(r)), kind: 'house', heightM: 0, levels: 2, roofShape: ROOF.GABLED }]);
     expect(placed).toBe(1);
     const column = (x: number, z: number) => {
       const blocks = new Map<number, string>();
@@ -428,5 +429,207 @@ describe('pitched roofs', () => {
     // Each wing has its own ridge: the east wing's runs east-west, the south wing's north-south.
     expect(roofAt(m, 5 * m.w + 22).shape).toBe(ROOF_SHAPE.SOUTH);
     expect(roofAt(m, 22 * m.w + 5).shape).toBe(ROOF_SHAPE.EAST);
+  });
+});
+
+describe('buildings in three dimensions', () => {
+  const ring = (...xz: number[]) => new Float32Array(xz);
+  const box = (x0: number, z0: number, x1: number, z1: number) => ring(x0, z0, x1, z0, x1, z1, x0, z1, x0, z0);
+  function place(buildings: BuildingFeature[], size = 60) {
+    const m = new WorldModel(size, size, 1);
+    m.ground.fill(70);
+    const placed = placeBuildings(m, buildings);
+    const column = (x: number, z: number) => {
+      const blocks = new Map<number, string>();
+      const top = writeBuildingColumn(m, x, z, (y, id) => blocks.set(y, BLOCKS[id].name));
+      return { top, blocks, name: blocks.get(top) };
+    };
+    return { m, placed, column };
+  }
+
+  it('builds a church from its parts instead of one block as tall as its tower', () => {
+    const { m, placed, column } = place([
+      { id: 1, rings: [box(10, 10, 40, 30)], kind: 'religious', heightM: 50, wall: STONE_BRICKS },
+      { id: 2, rings: [box(10, 10, 20, 30)], kind: 'auto', heightM: 50, roofShape: ROOF.PYRAMIDAL, roofHeightM: 20, part: true },
+      { id: 3, rings: [box(20, 14, 40, 26)], kind: 'auto', heightM: 18, roofShape: ROOF.GABLED, roofHeightM: 6, part: true },
+    ]);
+    expect(placed).toBe(1);
+    // The spire ends at the tagged height, the nave far below it.
+    expect(column(15, 20).top).toBeGreaterThanOrEqual(118);
+    expect(column(15, 20).top).toBeLessThanOrEqual(120);
+    expect(column(30, 20).top).toBeGreaterThanOrEqual(86);
+    expect(column(30, 20).top).toBeLessThanOrEqual(88);
+    // What the parts leave of the outline is the unmodelled rest of the church, never as tall as its tower.
+    expect(m.bld[11 * m.w + 30]).not.toBe(0);
+    expect(column(30, 11).top).toBeLessThanOrEqual(89);
+    // Parts say nothing about themselves: they are stone like the church they belong to.
+    expect(column(20, 20).blocks.get(75)).toBe('minecraft:stone_bricks');
+    expect(column(40 - 1, 20).blocks.get(72)).toBe('minecraft:stone_bricks');
+  });
+
+  it('lets a part bridge a gap in the air and leaves out ornaments it cannot carry', () => {
+    const { m, column } = place([
+      { id: 1, rings: [box(10, 10, 20, 20)], kind: 'auto', heightM: 30, part: true },
+      { id: 2, rings: [box(30, 10, 40, 20)], kind: 'auto', heightM: 30, part: true },
+      { id: 3, rings: [box(20, 12, 30, 18)], kind: 'auto', heightM: 24, minHeightM: 20, part: true },
+      { id: 4, rings: [box(14, 14, 16, 16)], kind: 'auto', heightM: 60, minHeightM: 58, part: true },
+    ]);
+    const bridge = column(25, 15);
+    expect(bridge.blocks.has(80)).toBe(false);
+    expect(bridge.blocks.has(90)).toBe(true);
+    expect(bridge.top).toBe(94);
+    // The finial far above the first tower does not turn into a pole.
+    expect(column(15, 15).top).toBeLessThanOrEqual(101);
+    expect(m.bldFloor.size).toBeGreaterThan(50);
+  });
+
+  it('shapes hipped, pyramidal, domed and lean-to roofs', () => {
+    const roof = (roofShape: number, extra: Partial<BuildingFeature> = {}) =>
+      place([{ id: 9, rings: [box(10, 10, 30, 22)], kind: 'house', heightM: 0, levels: 2, roofShape, ...extra }]).column;
+    const hipped = roof(ROOF.HIPPED);
+    // Low at all four walls, high in the middle.
+    for (const [x, z] of [
+      [10, 16],
+      [29, 16],
+      [20, 10],
+      [20, 21],
+    ]) {
+      expect(hipped(x, z).top).toBe(77);
+    }
+    expect(hipped(20, 16).top).toBeGreaterThanOrEqual(81);
+    expect(hipped(20, 10).name).toMatch(/_stairs$/);
+    expect(hipped(10, 16).name).toMatch(/_stairs$/);
+
+    const spire = roof(ROOF.PYRAMIDAL, { roofHeightM: 18 });
+    expect(spire(20, 16).top).toBeGreaterThanOrEqual(93);
+    // A steep roof is filled in, not a shell with gaps.
+    const flank = spire(20, 14);
+    expect(flank.top - spire(20, 13).top).toBeGreaterThan(1);
+    for (let y = spire(20, 13).top + 1; y < flank.top; y++) expect(flank.blocks.has(y)).toBe(true);
+
+    const dome = roof(ROOF.DOME);
+    expect(dome(20, 16).top).toBeGreaterThan(dome(20, 11).top);
+    expect(dome(20, 11).top).toBeGreaterThan(dome(20, 10).top);
+
+    // A lean-to draining north is highest at its south wall.
+    const leanTo = roof(ROOF.SKILLION, { roofDirection: 0 });
+    expect(leanTo(20, 21).top).toBeGreaterThan(leanTo(20, 10).top);
+    expect(leanTo(12, 16).top).toBe(leanTo(28, 16).top);
+
+    const flat = roof(ROOF.FLAT);
+    expect(flat(20, 16).top).toBe(76);
+  });
+
+  it('counts the roof into a tagged height', () => {
+    const { column } = place([{ id: 9, rings: [box(10, 10, 30, 20)], kind: 'house', heightM: 10, roofShape: ROOF.GABLED }]);
+    expect(column(20, 15).top).toBe(80);
+    expect(column(20, 10).top).toBeLessThan(77);
+  });
+
+  it('gives a house standing at an angle flat roof faces, a level ridge and windows all round', () => {
+    // 16 by 8, turned by 35 degrees about (30, 30).
+    const turn = (x: number, z: number) => {
+      const a = (35 * Math.PI) / 180;
+      return [30 + x * Math.cos(a) - z * Math.sin(a), 30 + x * Math.sin(a) + z * Math.cos(a)];
+    };
+    const corners = [turn(-8, -4), turn(8, -4), turn(8, 4), turn(-8, 4), turn(-8, -4)].flat();
+    const { m, column } = place([{ id: 5, rings: [ring(...corners)], kind: 'house', heightM: 0, levels: 2, roofShape: ROOF.GABLED }]);
+    // Along the ridge the roof keeps its height; across it, it falls away evenly to both sides.
+    const along = [-6, -3, 0, 3, 6].map((u) => turn(u, 0)).map(([x, z]) => column(Math.floor(x), Math.floor(z)).top);
+    expect(Math.max(...along) - Math.min(...along)).toBeLessThanOrEqual(1);
+    for (const u of [-5, 0, 5]) {
+      const [rx, rz] = turn(u, 0);
+      const [ax, az] = turn(u, -3);
+      const [bx, bz] = turn(u, 3);
+      const ridge = column(Math.floor(rx), Math.floor(rz)).top;
+      const a = column(Math.floor(ax), Math.floor(az)).top;
+      const b = column(Math.floor(bx), Math.floor(bz)).top;
+      expect(ridge).toBeGreaterThan(a);
+      expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+    }
+    // Glass in the walls on every side of the house, though none of them follows the grid.
+    const glazed = { n: 0, e: 0, s: 0, w: 0 };
+    for (let z = 0; z < m.h; z++) {
+      for (let x = 0; x < m.w; x++) {
+        if (m.bld[z * m.w + x] === 0) continue;
+        if (![...column(x, z).blocks.values()].includes('minecraft:glass')) continue;
+        if (z < 30 && x >= 30) glazed.n++;
+        else if (z < 30) glazed.w++;
+        else if (x >= 30) glazed.e++;
+        else glazed.s++;
+      }
+    }
+    for (const count of Object.values(glazed)) expect(count).toBeGreaterThanOrEqual(2);
+  });
+
+  it('leaves the wall towards the house next door without windows', () => {
+    const { column } = place([
+      { id: 1, rings: [box(10, 10, 20, 20)], kind: 'house', heightM: 0, levels: 2 },
+      { id: 2, rings: [box(20, 10, 30, 20)], kind: 'house', heightM: 0, levels: 2 },
+    ]);
+    for (let z = 11; z < 19; z++) expect([...column(19, z).blocks.values()]).not.toContain('minecraft:glass');
+    const front = [];
+    for (let x = 11; x < 19; x++) front.push(...column(x, 10).blocks.values());
+    expect(front).toContain('minecraft:glass');
+  });
+
+  it('reads colours, materials and lengths as mappers write them', () => {
+    expect(parseColour('#726555')).toBe(0x726555);
+    expect(parseColour('Light Grey')).toBe(0xd3d3d3);
+    expect(parseColour('#fff')).toBe(0xffffff);
+    expect(parseColour('#33333')).toBe(-1);
+    expect(BLOCKS[wallBlock('#726555', 'stone')!].name).toBe('minecraft:tuff');
+    expect(BLOCKS[wallBlock(undefined, 'brick')!].name).toBe('minecraft:bricks');
+    expect(BLOCKS[wallBlock('white', undefined)!].name).toBe('minecraft:quartz_block');
+    expect(BLOCKS[wallBlock(undefined, 'glass')!].name).toMatch(/glass$/);
+    expect(wallBlock(undefined, undefined)).toBeUndefined();
+    expect(BLOCKS[roofBlock('#3c3737', 'slate')!].name).toBe('minecraft:deepslate_tiles');
+    expect(BLOCKS[roofBlock(undefined, 'copper')!].name).toBe('minecraft:oxidized_cut_copper');
+    expect(BLOCKS[roofBlock('blue', undefined)!].name).toBe('minecraft:blue_concrete');
+    expect(BLOCKS[roofBlock('red', undefined)!].name).toBe('minecraft:bricks');
+    expect(parseLength('12.5')).toBe(12.5);
+    expect(parseLength('12 m')).toBe(12);
+    expect(parseLength('40 ft')).toBeCloseTo(12.19, 2);
+    expect(parseLength('12\'6"')).toBeCloseTo(3.81, 2);
+    expect(parseLength('tall')).toBe(0);
+  });
+
+  it('takes parts, roofs and materials from OpenStreetMap tags', () => {
+    const grid = { bbox: { west: 0, south: 0, east: 0.001, north: 0.001 }, w: 100, h: 100, scale: 1 };
+    const square = [
+      { lon: 0.0001, lat: 0.0001 },
+      { lon: 0.0003, lat: 0.0001 },
+      { lon: 0.0003, lat: 0.0003 },
+      { lon: 0.0001, lat: 0.0003 },
+      { lon: 0.0001, lat: 0.0001 },
+    ];
+    const f = parseOsm(
+      [
+        { type: 'way', id: 1, tags: { building: 'cathedral', height: '157', 'building:colour': '#726555', 'building:material': 'stone' }, geometry: square },
+        {
+          type: 'way',
+          id: 2,
+          tags: {
+            'building:part': 'yes',
+            height: '100',
+            min_height: '71',
+            'roof:shape': 'pyramidal',
+            'roof:height': '30',
+            'roof:material': 'copper',
+            'roof:orientation': 'across',
+          },
+          geometry: square,
+        },
+        { type: 'way', id: 3, tags: { building: 'yes', amenity: 'place_of_worship', 'building:levels': '3', 'roof:direction': 'NE' }, geometry: square },
+        { type: 'way', id: 4, tags: { building: 'barn' }, geometry: square },
+      ],
+      grid,
+    ).buildings;
+    expect(f.map((b) => b.kind)).toEqual(['religious', 'auto', 'religious', 'barn']);
+    expect(BLOCKS[f[0].wall!].name).toBe('minecraft:tuff');
+    expect(f[1]).toMatchObject({ part: true, heightM: 100, minHeightM: 71, roofShape: ROOF.PYRAMIDAL, roofHeightM: 30, roofAcross: true });
+    expect(BLOCKS[f[1].roof!].name).toBe('minecraft:oxidized_cut_copper');
+    expect(f[2]).toMatchObject({ levels: 3, heightM: 0, roofDirection: 45 });
+    expect(f[3].roofShape).toBeUndefined();
   });
 });

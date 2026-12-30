@@ -1,4 +1,5 @@
 import { gunzipSync, unzlibSync } from 'fflate';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AIR, BLOCKS, GLASS, GRASS_BLOCK, STONE, WATER } from '../src/gen/blocks';
 import { CHUNK_VOLUME, DATA_VERSION, writeChunkNbt } from '../src/gen/chunk';
@@ -81,9 +82,9 @@ describe('chunk', () => {
       const decoded = decodeSection(sections[s]);
       for (let i = 0; i < 4096; i++) expect(decoded[i]).toBe(BLOCKS[blocks[s * 4096 + i]].name);
     }
-    // About a hundred block types need 7 bits: 9 entries per long (none spans two), 456 longs.
+    // A few hundred block types need 9 bits: 7 entries per long (none spans two), 586 longs.
     const bits = Math.max(4, Math.ceil(Math.log2(BLOCKS.length)));
-    expect(bits).toBe(7);
+    expect(bits).toBeGreaterThanOrEqual(8);
     expect(((sections[2].block_states as Compound).data as BigInt64Array).length).toBe(Math.ceil(4096 / Math.floor(64 / bits)));
     expect((sections[2].biomes as Compound).palette).toEqual(['minecraft:plains']);
   });
@@ -95,6 +96,17 @@ describe('chunk', () => {
     const sections = readNbt(writeChunkNbt(new NbtWriter(), 0, 0, blocks)).value.sections as Compound[];
     const palette = (sections[0].block_states as Compound).palette as Compound[];
     expect(palette).toContainEqual({ Name: 'minecraft:oak_leaves', Properties: { persistent: 'true' } });
+  });
+});
+
+describe('block list', () => {
+  it('only names blocks and block states that Java Edition 1.18.2 has', () => {
+    const known = JSON.parse(readFileSync(new URL('./fixtures/blocks-1.18.2.json', import.meta.url), 'utf8')) as Record<string, Record<string, string[]>>;
+    for (const block of BLOCKS) {
+      const states = known[block.name.replace('minecraft:', '')];
+      expect(states, block.name).toBeDefined();
+      for (const [key, value] of Object.entries(block.props ?? {})) expect(states[key], `${block.name} ${key}`).toContain(value);
+    }
   });
 });
 

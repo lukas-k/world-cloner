@@ -1,5 +1,6 @@
 // Turns raw OpenStreetMap elements into drawable features in grid space.
 import type { Bbox } from '../lib/geo';
+import { roofBlock, wallBlock } from './palette';
 import { hash2 } from './raster';
 
 /** What covers the ground in one column. */
@@ -61,16 +62,51 @@ export interface LineFeature {
   variant: number;
 }
 
-/** 'auto' means the source does not say; the kind is then guessed from size and height (heightM 0 = unknown as well). */
-export type BuildingKind = 'house' | 'apartments' | 'commercial' | 'industrial' | 'civic' | 'small' | 'roof' | 'generic' | 'auto';
+/** 'auto' means the source does not say; the kind is then guessed from size and height. */
+export type BuildingKind =
+  'house' | 'apartments' | 'commercial' | 'industrial' | 'civic' | 'religious' | 'monument' | 'station' | 'barn' | 'greenhouse' | 'small' | 'roof' | 'generic' | 'auto';
+
+/** Roof forms, as OpenStreetMap's roof:shape names them. */
+export const ROOF = {
+  FLAT: 0,
+  GABLED: 1,
+  HIPPED: 2,
+  PYRAMIDAL: 3,
+  DOME: 4,
+  ONION: 5,
+  SKILLION: 6,
+  ROUND: 7,
+  MANSARD: 8,
+  GAMBREL: 9,
+  HALF_HIPPED: 10,
+} as const;
 
 export interface BuildingFeature {
   id: number;
   rings: Float32Array[];
   kind: BuildingKind;
+  /** Height in metres from the ground to the very top, roof included; 0 when the source does not say. */
   heightM: number;
-  /** From roof:shape; undefined when untagged. */
-  flatRoof: boolean | undefined;
+  /** Storeys below the roof; 0 when the source does not say. */
+  levels?: number;
+  /** Where the body starts above the ground: a part resting on others or bridging a gap. */
+  minHeightM?: number;
+  /** A ROOF value; undefined when the source does not say. */
+  roofShape?: number;
+  /** Height of the roof alone, in metres; 0 or undefined when unknown. */
+  roofHeightM?: number;
+  /** The ridge runs across the short side instead of along the long one. */
+  roofAcross?: boolean;
+  /** Compass bearing the roof faces (the way a skillion roof drains). */
+  roofDirection?: number;
+  /** Block ids for the walls and the roof, where the source gives a colour or a material. */
+  wall?: number;
+  roof?: number;
+  /**
+   * One piece of a building mapped in three dimensions (a tower, a nave, a
+   * setback). Parts replace the outline of the building they stand in.
+   */
+  part?: boolean;
   /**
    * Set when a feature is not one building but every building of one height in
    * a map tile. Touching cells of equal height are then joined into buildings.
@@ -127,17 +163,30 @@ const FOOT_ROADS = new Set(['pedestrian', 'footway', 'cycleway', 'steps']);
 const TRAIL_ROADS = new Set(['path', 'bridleway']);
 const UNPAVED = new Set(['unpaved', 'ground', 'dirt', 'earth', 'grass', 'gravel', 'fine_gravel', 'compacted', 'sand', 'mud', 'woodchips']);
 
-const HOUSE = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'cabin', 'farm', 'residential', 'static_caravan']);
+const HOUSE = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'cabin', 'farm', 'residential', 'static_caravan', 'houseboat']);
 const APARTMENTS = new Set(['apartments', 'dormitory', 'hotel']);
 const COMMERCIAL = new Set(['commercial', 'office', 'retail', 'supermarket']);
-const INDUSTRIAL = new Set(['industrial', 'warehouse', 'manufacture', 'hangar', 'barn', 'farm_auxiliary']);
+const INDUSTRIAL = new Set(['industrial', 'warehouse', 'manufacture', 'hangar']);
+const BARN = new Set(['barn', 'farm_auxiliary', 'stable', 'cowshed', 'sty', 'slurry_tank', 'silo']);
+const RELIGIOUS = new Set(['church', 'cathedral', 'chapel', 'mosque', 'temple', 'synagogue', 'shrine', 'monastery', 'basilica', 'religious', 'convent', 'presbytery']);
+const MONUMENT = new Set([
+  'castle',
+  'fort',
+  'fortress',
+  'city_gate',
+  'gatehouse',
+  'tower',
+  'bell_tower',
+  'ruins',
+  'palace',
+  'triumphal_arch',
+  'monument',
+  'lighthouse',
+  'windmill',
+  'water_tower',
+]);
+const STATION = new Set(['train_station', 'transportation']);
 const CIVIC = new Set([
-  'church',
-  'cathedral',
-  'chapel',
-  'mosque',
-  'temple',
-  'synagogue',
   'school',
   'university',
   'college',
@@ -145,11 +194,69 @@ const CIVIC = new Set([
   'public',
   'civic',
   'government',
-  'train_station',
   'kindergarten',
   'stadium',
+  'museum',
+  'theatre',
+  'library',
+  'townhall',
+  'fire_station',
 ]);
-const SMALL = new Set(['garage', 'garages', 'shed', 'hut', 'kiosk', 'carport', 'greenhouse', 'service', 'toilets', 'bunker']);
+const SMALL = new Set(['garage', 'garages', 'shed', 'hut', 'kiosk', 'carport', 'service', 'toilets', 'bunker', 'transformer_tower']);
+const STONE_HISTORIC = new Set(['castle', 'fort', 'city_gate', 'tower', 'monument', 'ruins', 'church', 'monastery', 'citywalls', 'palace', 'cathedral']);
+const STONE_TOWERS = new Set(['bell_tower', 'defensive', 'watchtower', 'minaret', 'observation', 'lighthouse']);
+
+const ROOF_SHAPES: Record<string, number> = {
+  flat: ROOF.FLAT,
+  gabled: ROOF.GABLED,
+  saltbox: ROOF.GABLED,
+  double_saltbox: ROOF.GABLED,
+  crosspitched: ROOF.GABLED,
+  quadruple_saltbox: ROOF.HIPPED,
+  hipped: ROOF.HIPPED,
+  side_hipped: ROOF.HIPPED,
+  pyramidal: ROOF.PYRAMIDAL,
+  cone: ROOF.PYRAMIDAL,
+  conical: ROOF.PYRAMIDAL,
+  dome: ROOF.DOME,
+  onion: ROOF.ONION,
+  skillion: ROOF.SKILLION,
+  lean_to: ROOF.SKILLION,
+  round: ROOF.ROUND,
+  mansard: ROOF.MANSARD,
+  gambrel: ROOF.GAMBREL,
+  'half-hipped': ROOF.HALF_HIPPED,
+  half_hipped: ROOF.HALF_HIPPED,
+  'side_half-hipped': ROOF.HALF_HIPPED,
+};
+
+const COMPASS: Record<string, number> = {
+  N: 0,
+  NNE: 22.5,
+  NE: 45,
+  ENE: 67.5,
+  E: 90,
+  ESE: 112.5,
+  SE: 135,
+  SSE: 157.5,
+  S: 180,
+  SSW: 202.5,
+  SW: 225,
+  WSW: 247.5,
+  W: 270,
+  WNW: 292.5,
+  NW: 315,
+  NNW: 337.5,
+};
+
+/** A length tag in metres: "12", "12.5 m", "40 ft" and 12'6" all occur. */
+export function parseLength(value: string | undefined): number {
+  if (!value) return 0;
+  const feet = /^\s*(\d+(?:\.\d+)?)\s*(?:'|ft|feet)\s*(?:(\d+(?:\.\d+)?)\s*(?:"|in)?)?\s*$/.exec(value);
+  if (feet) return parseFloat(feet[1]) * 0.3048 + (feet[2] ? parseFloat(feet[2]) * 0.0254 : 0);
+  const n = parseFloat(value.replace(',', '.'));
+  return n > 0 && n < 1000 ? n : 0;
+}
 
 function leafOf(tags: Record<string, string>): number {
   const t = tags.leaf_type;
@@ -233,38 +340,40 @@ function classifyArea(tags: Record<string, string>, id: number, scale: number): 
   return null;
 }
 
-function buildingKind(value: string): BuildingKind {
+function buildingKind(value: string, tags: Record<string, string>): BuildingKind {
+  if (RELIGIOUS.has(value) || tags.amenity === 'place_of_worship') return 'religious';
+  if (MONUMENT.has(value) || STONE_HISTORIC.has(tags.historic ?? '') || STONE_TOWERS.has(tags['tower:type'] ?? '')) return 'monument';
+  if (STATION.has(value) || (tags.railway === 'station' && value !== 'roof')) return 'station';
   if (HOUSE.has(value)) return 'house';
   if (APARTMENTS.has(value)) return 'apartments';
   if (COMMERCIAL.has(value)) return 'commercial';
   if (INDUSTRIAL.has(value)) return 'industrial';
+  if (BARN.has(value)) return 'barn';
   if (CIVIC.has(value)) return 'civic';
   if (SMALL.has(value)) return 'small';
+  if (value === 'greenhouse') return 'greenhouse';
   if (value === 'roof') return 'roof';
   return 'generic';
 }
 
-const DEFAULT_HEIGHT_M: Record<BuildingKind, number> = {
-  house: 7,
-  apartments: 14,
-  commercial: 12,
-  industrial: 9,
-  civic: 12,
-  small: 3,
-  roof: 4,
-  generic: 8,
-  auto: 6,
-};
-
-function buildingHeight(tags: Record<string, string>, kind: BuildingKind, id: number): number {
-  const explicit = parseFloat(tags.height ?? '');
-  if (explicit > 0 && explicit < 1000) return explicit;
+/** What the tags say about a building's size and roof; everything untagged stays open. */
+function buildingShape(tags: Record<string, string>): Omit<BuildingFeature, 'id' | 'rings' | 'kind' | 'part' | 'merge'> {
   const levels = parseFloat(tags['building:levels'] ?? '');
-  if (levels > 0 && levels < 200) return levels * 3 + (kind === 'house' ? 0 : 1);
-  if (tags.building === 'church' || tags.building === 'cathedral') return 18;
-  // A little variety so untagged streets are not one flat slab.
-  const jitter = kind === 'small' || kind === 'roof' ? 0 : (hash2(id & 0xffff, id >>> 16, 3) % 3) - 1;
-  return DEFAULT_HEIGHT_M[kind] + jitter * 1.5;
+  const minLevel = parseFloat(tags['building:min_level'] ?? '');
+  const roofLevels = parseFloat(tags['roof:levels'] ?? '');
+  const direction = tags['roof:direction'];
+  const bearing = direction === undefined ? NaN : (COMPASS[direction.toUpperCase()] ?? parseFloat(direction));
+  return {
+    heightM: parseLength(tags.height ?? tags['building:height']),
+    levels: levels > 0 && levels < 200 ? levels : 0,
+    minHeightM: parseLength(tags.min_height) || (minLevel > 0 && minLevel < 200 ? minLevel * 3 : 0),
+    roofShape: ROOF_SHAPES[tags['roof:shape'] ?? ''],
+    roofHeightM: parseLength(tags['roof:height']) || (roofLevels > 0 && roofLevels < 10 ? roofLevels * 3 : 0),
+    roofAcross: tags['roof:orientation'] === 'across',
+    roofDirection: Number.isFinite(bearing) ? bearing : undefined,
+    wall: wallBlock(tags['building:colour'] ?? tags['building:facade:colour'], tags['building:material'] ?? tags['building:facade:material'] ?? tags['building:cladding']),
+    roof: roofBlock(tags['roof:colour'], tags['roof:material']),
+  };
 }
 
 function isSkipped(tags: Record<string, string>): boolean {
@@ -399,17 +508,15 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     if (!closed) continue;
 
     // --- Areas -----------------------------------------------------------
+    const part = tags['building:part'];
+    if (part && part !== 'no') {
+      if (tags.location === 'underground') continue;
+      f.buildings.push({ id: el.id, rings, kind: part === 'yes' ? 'auto' : buildingKind(part, tags), ...buildingShape(tags), part: true });
+      continue;
+    }
     if (tags.building && tags.building !== 'no') {
       if (isSkipped(tags)) continue;
-      const kind = buildingKind(tags.building);
-      const shape = tags['roof:shape'];
-      f.buildings.push({
-        id: el.id,
-        rings,
-        kind,
-        heightM: buildingHeight(tags, kind, el.id),
-        flatRoof: shape === undefined ? undefined : shape === 'flat',
-      });
+      f.buildings.push({ id: el.id, rings, kind: buildingKind(tags.building, tags), ...buildingShape(tags) });
       continue;
     }
     const c = classifyArea(tags, el.id, scale);

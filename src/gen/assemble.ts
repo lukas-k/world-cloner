@@ -64,9 +64,9 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
           }
           if (bld[i] !== 0) {
             const roofY = writeBuildingColumn(m, x, z, (y, id) => {
-              blocks[((y - B.MIN_Y) << 8) | col] = id;
+              if (y <= B.MAX_Y) blocks[((y - B.MIN_Y) << 8) | col] = id;
             });
-            top = roofY - B.MIN_Y;
+            top = Math.min(B.MAX_Y, roofY) - B.MIN_Y;
           }
           if (top > highest) highest = top;
         }

@@ -22,6 +22,8 @@ export function buildQuery(bbox: Bbox, scale: number): string {
     parts.push(
       `way["building"]`,
       `relation["building"]["type"="multipolygon"]`,
+      `way["building:part"]`,
+      `relation["building:part"]["type"="multipolygon"]`,
       `way["highway"]`,
       `relation["highway"]["type"="multipolygon"]`,
       `way["railway"~"^(rail|light_rail|narrow_gauge|subway)$"]`,
