@@ -149,7 +149,8 @@ export default function App() {
 
   const credits = (
     <footer className="credits">
-      Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Terrain from{' '}
+      Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; buildings also from{' '}
+      <a href="https://overturemaps.org">Overture Maps Foundation</a>. Terrain from{' '}
       <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>. Not an official Minecraft product; not approved by or associated with
       Mojang or Microsoft. <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
     </footer>
@@ -186,8 +187,8 @@ export default function App() {
               )}
               {done.result.stats.mapSource === 'tiles' && (
                 <p className="note">
-                  The detailed map server did not answer, so this world is built from the simpler base map: houses that touch are joined and single trees are missing. Building it
-                  again may get the full detail.
+                  The detailed map server did not answer, so roads, water and land cover come from the simpler base map: single trees are missing. Building it again may get the
+                  full detail.
                 </p>
               )}
               {done.result.stats.verticalMetersPerBlock > done.opts.scale * 1.05 && (

@@ -20,7 +20,9 @@ browser; there is no backend.
    OpenStreetMap data (Overpass API) and OpenFreeMap vector tiles. The detailed
    data is used when it arrives within 12 seconds; otherwise the world is built
    from the tiles, which are always there but coarser (see
-   [the limits](docs/feature-spec.md#limits-worth-knowing)).
+   [the limits](docs/feature-spec.md#limits-worth-knowing)). Buildings also come
+   from Overture Maps, which adds footprints traced from aerial imagery where
+   nobody has mapped them by hand, and heights where nobody has tagged them.
 2. A web worker turns them into a grid of columns: ground height, surface,
    water level, building, decoration (`src/gen`).
 3. The columns are written as Anvil chunks and region files, with a `level.dat`
@@ -30,6 +32,8 @@ browser; there is no backend.
 | -------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `src/gen/features.ts`                                                | OpenStreetMap tags to roads, buildings, land cover         |
 | `src/gen/tiles.ts`                                                   | The same from vector tiles (OpenMapTiles layers)           |
+| `src/gen/overture.ts`                                                | Buildings and their heights from Overture Maps             |
+| `src/gen/outline.ts`, `palette.ts`                                   | Wall directions of a footprint; colours to blocks          |
 | `src/gen/terrain.ts`                                                 | Elevation cleanup, height fit, water, sea, default surface |
 | `src/gen/buildings.ts`, `vegetation.ts`, `structures.ts`             | Things standing on the ground                              |
 | `src/gen/assemble.ts`, `chunk.ts`, `region.ts`, `nbt.ts`, `level.ts` | The Minecraft file formats                                 |
@@ -90,6 +94,8 @@ Each script says at its top how to call it.
 ## Data and credits
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL)
+- Buildings also from [Overture Maps Foundation](https://overturemaps.org), which
+  includes footprints by Microsoft, Google and Esri Community Maps contributors
 - Elevation: [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 - Base map and vector tiles: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org)
 - Search: [Nominatim](https://nominatim.org) on openstreetmap.org, used within its

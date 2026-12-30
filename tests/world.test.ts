@@ -435,10 +435,10 @@ describe('pitched roofs', () => {
 describe('buildings in three dimensions', () => {
   const ring = (...xz: number[]) => new Float32Array(xz);
   const box = (x0: number, z0: number, x1: number, z1: number) => ring(x0, z0, x1, z0, x1, z1, x0, z1, x0, z0);
-  function place(buildings: BuildingFeature[], size = 60) {
+  function place(buildings: BuildingFeature[], size = 60, known: BuildingFeature[] = []) {
     const m = new WorldModel(size, size, 1);
     m.ground.fill(70);
-    const placed = placeBuildings(m, buildings);
+    const placed = placeBuildings(m, buildings, known);
     const column = (x: number, z: number) => {
       const blocks = new Map<number, string>();
       const top = writeBuildingColumn(m, x, z, (y, id) => blocks.set(y, BLOCKS[id].name));
@@ -571,6 +571,31 @@ describe('buildings in three dimensions', () => {
     const front = [];
     for (let x = 11; x < 19; x++) front.push(...column(x, 10).blocks.values());
     expect(front).toContain('minecraft:glass');
+  });
+
+  it('takes a second opinion on heights, and builds what only imagery shows', () => {
+    const house: BuildingFeature = { id: 1, rings: [box(10, 10, 20, 20)], kind: 'house', heightM: 0, roofShape: ROOF.FLAT };
+    const known: BuildingFeature[] = [
+      // The same house, a little off, with a height.
+      { id: 11, rings: [box(11, 10, 21, 20)], kind: 'auto', heightM: 15 },
+      // Traced from imagery on free ground: built.
+      { id: 12, rings: [box(30, 30, 40, 40)], kind: 'auto', heightM: 5, traced: true },
+      // Mapped by hand in the other source only: perhaps demolished since. Left out.
+      { id: 13, rings: [box(30, 10, 40, 20)], kind: 'house', heightM: 5 },
+      // Traced, but a third of it is the house: the same building seen askew, not a new one.
+      { id: 14, rings: [box(17, 12, 26, 18)], kind: 'auto', heightM: 5, traced: true },
+      // Too small to be a building.
+      { id: 15, rings: [box(50, 50, 52, 52)], kind: 'auto', heightM: 5, traced: true },
+    ];
+    const { m, placed, column } = place([house], 60, known);
+    expect(placed).toBe(2);
+    expect(column(15, 15).top).toBe(85);
+    expect(column(35, 35).top).toBeGreaterThan(73);
+    expect(m.bld[15 * m.w + 35]).toBe(0);
+    expect(m.bld[15 * m.w + 23]).toBe(0);
+    expect(m.bld[51 * m.w + 51]).toBe(0);
+    // With a height of its own, the house keeps it.
+    expect(place([{ ...house, levels: 2 }], 60, known).column(15, 15).top).toBe(76);
   });
 
   it('reads colours, materials and lengths as mappers write them', () => {

@@ -107,6 +107,10 @@ export interface BuildingFeature {
    * setback). Parts replace the outline of the building they stand in.
    */
   part?: boolean;
+  /** Further pieces of the same building, where the source delivers it cut up (at the edges of map tiles). */
+  pieces?: Float32Array[][];
+  /** Traced from aerial imagery rather than mapped by hand: only used where nothing is mapped. */
+  traced?: boolean;
   /**
    * Set when a feature is not one building but every building of one height in
    * a map tile. Touching cells of equal height are then joined into buildings.
@@ -206,7 +210,8 @@ const SMALL = new Set(['garage', 'garages', 'shed', 'hut', 'kiosk', 'carport', '
 const STONE_HISTORIC = new Set(['castle', 'fort', 'city_gate', 'tower', 'monument', 'ruins', 'church', 'monastery', 'citywalls', 'palace', 'cathedral']);
 const STONE_TOWERS = new Set(['bell_tower', 'defensive', 'watchtower', 'minaret', 'observation', 'lighthouse']);
 
-const ROOF_SHAPES: Record<string, number> = {
+/** OpenStreetMap's and Overture's names for roof forms. */
+export const ROOF_SHAPES: Record<string, number> = {
   flat: ROOF.FLAT,
   gabled: ROOF.GABLED,
   saltbox: ROOF.GABLED,
@@ -340,7 +345,7 @@ function classifyArea(tags: Record<string, string>, id: number, scale: number): 
   return null;
 }
 
-function buildingKind(value: string, tags: Record<string, string>): BuildingKind {
+export function kindOfBuilding(value: string, tags: Record<string, string>): BuildingKind {
   if (RELIGIOUS.has(value) || tags.amenity === 'place_of_worship') return 'religious';
   if (MONUMENT.has(value) || STONE_HISTORIC.has(tags.historic ?? '') || STONE_TOWERS.has(tags['tower:type'] ?? '')) return 'monument';
   if (STATION.has(value) || (tags.railway === 'station' && value !== 'roof')) return 'station';
@@ -511,12 +516,12 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     const part = tags['building:part'];
     if (part && part !== 'no') {
       if (tags.location === 'underground') continue;
-      f.buildings.push({ id: el.id, rings, kind: part === 'yes' ? 'auto' : buildingKind(part, tags), ...buildingShape(tags), part: true });
+      f.buildings.push({ id: el.id, rings, kind: part === 'yes' ? 'auto' : kindOfBuilding(part, tags), ...buildingShape(tags), part: true });
       continue;
     }
     if (tags.building && tags.building !== 'no') {
       if (isSkipped(tags)) continue;
-      f.buildings.push({ id: el.id, rings, kind: buildingKind(tags.building, tags), ...buildingShape(tags) });
+      f.buildings.push({ id: el.id, rings, kind: kindOfBuilding(tags.building, tags), ...buildingShape(tags) });
       continue;
     }
     const c = classifyArea(tags, el.id, scale);

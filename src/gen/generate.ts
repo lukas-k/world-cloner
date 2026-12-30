@@ -9,6 +9,7 @@ import { placeBuildings, tallestBuilding } from './buildings';
 import { VERSION_NAME } from './chunk';
 import { type OsmElement, parseOsm, S } from './features';
 import { buildLevelDat } from './level';
+import { parseOverture } from './overture';
 import { NO_WATER, WorldModel } from './model';
 import { buildBridges, layRails, levelPiers } from './structures';
 import { applyHeights, despike, fillDefaultSurface, fitVertical, paintSurface, shapeWater, smooth } from './terrain';
@@ -29,6 +30,8 @@ export interface GenerateInputs {
   osm: OsmElement[] | null;
   /** Map tiles, used when there are no OpenStreetMap elements. */
   tiles?: RawTile[] | null;
+  /** Overture Maps building tiles: buildings nobody mapped by hand, and heights nobody tagged. */
+  overture?: RawTile[] | null;
 }
 
 /** Where the buildings, roads and land cover came from. */
@@ -90,15 +93,21 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   const grid = { bbox, w, h, scale };
   const mapSource: MapSource = inputs.osm ? 'osm' : inputs.tiles ? 'tiles' : 'none';
   const features = inputs.osm ? parseOsm(inputs.osm, grid) : inputs.tiles ? parseTiles(inputs.tiles, grid) : parseOsm([], grid);
+  // Overture's buildings stand in for the coarse ones of the map tiles, and beside OpenStreetMap's they fill gaps.
+  let known = scale <= 2 && inputs.overture ? parseOverture(inputs.overture, grid) : [];
+  if (!inputs.osm && known.length > 0) {
+    features.buildings = known;
+    known = [];
+  }
   paintSurface(m, features);
-  const fit = fitVertical(m, scale <= 2 ? tallestBuilding(features.buildings, scale) : 0);
+  const fit = fitVertical(m, scale <= 2 ? Math.max(tallestBuilding(features.buildings, scale), tallestBuilding(known, scale)) : 0);
   applyHeights(m, fit);
   shapeWater(m, fit);
   levelPiers(m);
   fillDefaultSurface(m, latitude);
 
   progress('Raising buildings', 0.1);
-  const buildings = scale <= 2 ? placeBuildings(m, features.buildings) : 0;
+  const buildings = scale <= 2 ? placeBuildings(m, features.buildings, known) : 0;
   buildBridges(m, features.bridges);
 
   progress('Planting trees', 0.16);
@@ -285,6 +294,8 @@ function readme(opts: GenerateOptions, w: number, h: number): string {
     ``,
     `Map data (c) OpenStreetMap contributors, available under the Open Database License`,
     `(https://www.openstreetmap.org/copyright). Map tiles: OpenFreeMap, (c) OpenMapTiles.`,
+    `Buildings also from Overture Maps Foundation (https://overturemaps.org), which includes`,
+    `footprints by Microsoft, Google and Esri Community Maps contributors.`,
     `Elevation data: Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,
     ``,
   ].join('\r\n');

@@ -1,9 +1,10 @@
 import { PbfWriter } from 'pbf';
 import { describe, expect, it } from 'vitest';
 import * as B from '../src/gen/blocks';
-import { type LineFeature, S } from '../src/gen/features';
+import { type LineFeature, ROOF, S } from '../src/gen/features';
 import { generateWorld } from '../src/gen/generate';
 import { NO_WATER, WorldModel } from '../src/gen/model';
+import { latestRelease, parseOverture } from '../src/gen/overture';
 import { buildBridges } from '../src/gen/structures';
 import { parseTiles, pickTileZoom, type RawTile } from '../src/gen/tiles';
 import { gridSize } from '../src/lib/geo';
@@ -290,5 +291,97 @@ describe('bridges', () => {
       expect(row[x]!).toBeGreaterThanOrEqual(m.waterTop[20 * m.w + x] + 2);
     }
     expect(m.waterTop[20 * m.w + 50]).not.toBe(NO_WATER);
+  });
+});
+
+describe('Overture buildings', () => {
+  const osmSource = { '@geometry_source': 'OpenStreetMap', is_underground: false };
+  const traced = { '@geometry_source': 'Google Open Buildings', is_underground: false };
+  function overtureTiles(): RawTile[] {
+    const west = encodeTile({
+      building: [
+        { type: 3, parts: [rect(3800, 1700, 3840, 1740)], props: { ...osmSource, id: 'a', class: 'house', height: 9.5, roof_shape: 'hipped' } },
+        { type: 3, parts: [rect(3800, 1900, 3850, 1950)], props: { ...traced, id: 'b', height: 4 } },
+        // Cut by the tile edge: it reaches the rim of the tile's margin.
+        { type: 3, parts: [rect(4000, 2100, 4160, 2160)], props: { ...traced, id: 'c' } },
+        // Near the edge, so whole in both tiles.
+        { type: 3, parts: [rect(4070, 1800, 4120, 1840)], props: { ...traced, id: 'd', subtype: 'religious', num_floors: 2, facade_color: '#ffffff', roof_material: 'copper' } },
+        { type: 3, parts: [rect(3700, 2300, 3740, 2340)], props: { ...osmSource, id: 'e', is_underground: true } },
+        // Mapped by hand according to Overture, but not in the OpenStreetMap data of the tests.
+        { type: 3, parts: [rect(3900, 2300, 3940, 2340)], props: { ...osmSource, id: 'f', class: 'garage' } },
+      ],
+      building_part: [{ type: 3, parts: [rect(3800, 1700, 3820, 1740)], props: { ...osmSource, id: 'p', building_id: 'a', height: 20, min_height: 9, roof_shape: 'pyramidal' } }],
+    });
+    const east = encodeTile({
+      building: [
+        { type: 3, parts: [rect(-64, 2100, 100, 2160)], props: { ...traced, id: 'c' } },
+        { type: 3, parts: [rect(-26, 1800, 24, 1840)], props: { ...traced, id: 'd', subtype: 'religious', num_floors: 2, facade_color: '#ffffff', roof_material: 'copper' } },
+      ],
+    });
+    return [
+      { z: Z, x: TX, y: TY, data: west },
+      { z: Z, x: TX + 1, y: TY, data: east },
+    ];
+  }
+
+  it('reads buildings, their parts and what is known about them', () => {
+    const buildings = parseOverture(overtureTiles(), grid);
+    // The underground one is left out; the two near the edge arrive once each.
+    expect(buildings).toHaveLength(6);
+    const [a, b, c, d, f, p] = buildings;
+    expect(a).toMatchObject({ kind: 'house', heightM: 9.5, roofShape: ROOF.HIPPED, traced: false, part: false });
+    expect(b).toMatchObject({ kind: 'auto', heightM: 4, traced: true });
+    expect(c.pieces).toHaveLength(1);
+    expect(d.pieces).toBeUndefined();
+    expect(d).toMatchObject({ kind: 'religious', levels: 2, traced: true });
+    expect(B.BLOCKS[d.wall!].name).toBe('minecraft:quartz_block');
+    expect(B.BLOCKS[d.roof!].name).toBe('minecraft:oxidized_cut_copper');
+    expect(f.kind).toBe('small');
+    expect(p).toMatchObject({ part: true, heightM: 20, minHeightM: 9, roofShape: ROOF.PYRAMIDAL });
+  });
+
+  it('stands in for the coarse buildings of the map tiles', () => {
+    const elevation = new Float32Array(w * h).fill(120);
+    const world = generateWorld({ bbox, scale, name: 'Overture', gameMode: 'creative' }, { elevation, osm: null, tiles: testTiles(), overture: overtureTiles() });
+    expect(world.stats.mapSource).toBe('tiles');
+    // a with its part, b, c in two pieces, d, f.
+    expect(world.stats.buildings).toBe(5);
+  });
+
+  it('fills gaps beside OpenStreetMap: unmapped buildings and untagged heights', () => {
+    const elevation = new Float32Array(w * h).fill(120);
+    const at = (u: number, v: number) => ({ lon: lonAt(TX, u), lat: latAt(v) });
+    const house = {
+      type: 'way' as const,
+      id: 1,
+      tags: { building: 'house', 'roof:shape': 'flat' },
+      geometry: [at(3800, 1700), at(3840, 1700), at(3840, 1740), at(3800, 1740), at(3800, 1700)],
+    };
+    const alone = generateWorld({ bbox, scale, name: 'Osm', gameMode: 'creative' }, { elevation, osm: [house], tiles: null });
+    const both = generateWorld({ bbox, scale, name: 'Both', gameMode: 'creative' }, { elevation, osm: [house], tiles: null, overture: overtureTiles() });
+    expect(alone.stats.buildings).toBe(1);
+    // The house itself, plus the three traced from imagery. The one Overture
+    // has from OpenStreetMap, but OpenStreetMap no longer has, stays out.
+    expect(both.stats.buildings).toBe(4);
+  });
+
+  it('finds the newest release and falls back on a known one', async () => {
+    const real = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            links: [
+              { rel: 'self', href: 'https://stac.overturemaps.org/catalog.json' },
+              { rel: 'child', href: 'https://stac.overturemaps.org/2026-11-18.0/catalog.json' },
+              { rel: 'child', href: 'https://stac.overturemaps.org/2027-01-20.1/catalog.json' },
+              { rel: 'child', href: 'https://stac.overturemaps.org/2026-12-16.0/catalog.json' },
+            ],
+          }),
+        )) as typeof fetch;
+      expect(await latestRelease()).toBe('2027-01-20.1');
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

@@ -76,6 +76,7 @@ interface Plot {
   id: number;
   kind: BuildingKind;
   heightM: number;
+  levels: number;
   part: boolean;
   /** Cells it covered before taller parts were cut out of it. */
   claimed: number;
@@ -108,14 +109,19 @@ interface Shared {
 /**
  * Rasterise footprints, level the ground under each building and record how
  * its walls and roof are to be drawn. Returns the number of buildings placed.
+ *
+ * `known` is a second opinion on the same ground (Overture's buildings beside
+ * OpenStreetMap's): where one of them is a building already placed, it only
+ * lends its height if that one has none; where nothing is placed and it was
+ * traced from imagery, it is built.
  */
-export function placeBuildings(m: WorldModel, buildings: BuildingFeature[]): number {
+export function placeBuildings(m: WorldModel, buildings: BuildingFeature[], known: BuildingFeature[] = []): number {
   const { w, h, n, bld, surf, ground, scale } = m;
   const first = m.bBase.length;
   const plots: Plot[] = [];
   const dry = (i: number) => surf[i] !== S.WATER && surf[i] !== S.SEA;
   const open = (f: BuildingFeature | null, id: number, kind: BuildingKind, heightM: number): Plot => {
-    const plot: Plot = { f, id, kind, heightM, part: !!f?.part, claimed: 0, cells: 0, heightSum: 0, x0: w, x1: -1, z0: h, z1: -1, parent: plots.length };
+    const plot: Plot = { f, id, kind, heightM, levels: f?.levels ?? 0, part: !!f?.part, claimed: 0, cells: 0, heightSum: 0, x0: w, x1: -1, z0: h, z1: -1, parent: plots.length };
     plots.push(plot);
     return plot;
   };
@@ -124,19 +130,71 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[]): num
     return k;
   };
 
+  /** Every cell of a footprint, which may come in pieces. */
+  const cellsOf = (f: BuildingFeature, visit: (i: number) => void) => {
+    for (const rings of f.pieces ? [f.rings, ...f.pieces] : [f.rings]) {
+      fillPolygon(rings, w, h, (sx0, sx1, z) => {
+        for (let x = sx0; x <= sx1; x++) visit(z * w + x);
+      });
+    }
+  };
+
   // Outlines first: keep out of water and off whatever is already built.
   for (const f of buildings) {
     if (f.merge || f.part) continue;
     const plot = open(f, f.id, f.kind, f.heightM);
     const tag = first + plots.length;
-    fillPolygon(f.rings, w, h, (sx0, sx1, z) => {
-      for (let x = sx0; x <= sx1; x++) {
-        const i = z * w + x;
-        if (bld[i] !== 0 || !dry(i)) continue;
-        bld[i] = tag;
-        plot.claimed++;
+    cellsOf(f, (i) => {
+      if (bld[i] !== 0 || !dry(i)) return;
+      bld[i] = tag;
+      plot.claimed++;
+    });
+  }
+
+  // The second opinion.
+  const minTraced = Math.max(2, Math.ceil(12 / (scale * scale)));
+  const footprint: number[] = [];
+  for (const f of known) {
+    if (f.merge || f.part) continue;
+    footprint.length = 0;
+    let taken = 0;
+    let bestTag = 0;
+    let bestCount = 0;
+    const counts = new Map<number, number>();
+    cellsOf(f, (i) => {
+      footprint.push(i);
+      const tag = bld[i];
+      if (tag === 0) return;
+      taken++;
+      const count = (counts.get(tag) ?? 0) + 1;
+      counts.set(tag, count);
+      if (count > bestCount) {
+        bestCount = count;
+        bestTag = tag;
       }
     });
+    if (footprint.length === 0) continue;
+    if (bestTag > first && (bestCount * 2 >= footprint.length || bestCount * 2 >= plots[bestTag - 1 - first].claimed)) {
+      // The same building, seen twice.
+      const same = plots[bestTag - 1 - first];
+      if (same.heightM <= 0 && same.levels <= 0) {
+        same.heightM = f.heightM;
+        same.levels = f.levels ?? 0;
+      }
+      continue;
+    }
+    if (!f.traced || taken * 5 > footprint.length) continue;
+    const plot = open(f, f.id, f.kind, f.heightM);
+    const tag = first + plots.length;
+    for (const i of footprint) {
+      if (bld[i] !== 0 || !dry(i)) continue;
+      bld[i] = tag;
+      plot.claimed++;
+    }
+    if (plot.claimed < minTraced) {
+      for (const i of footprint) if (bld[i] === tag) bld[i] = 0;
+      plot.claimed = 0;
+    }
   }
 
   // Then the parts a building is modelled in, lowest first, so that where two
@@ -150,9 +208,7 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[]): num
     const tag = first + plots.length;
     const lift = f.minHeightM ?? 0;
     const cells: number[] = [];
-    fillPolygon(f.rings, w, h, (sx0, sx1, z) => {
-      for (let x = sx0; x <= sx1; x++) cells.push(z * w + x);
-    });
+    cellsOf(f, (i) => cells.push(i));
     // Finials, crosses and the like sit on top of other parts, whose roofs
     // may be far below them at that spot. A column holds one body only, so
     // rather than filling the gap with a pole they are left out.
@@ -331,7 +387,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   const pick = (list: number[]) => list[seed % list.length];
   const areaM2 = cells * scale * scale;
   let kind = plot.kind === 'auto' && plot.part ? shared.kind : plot.kind;
-  const levels = f?.levels ?? 0;
+  const levels = plot.levels;
   const lift = f?.minHeightM ?? 0;
   let heightM = plot.heightM;
   // An outline that still shows beside its parts is their unmodelled remainder, never the tallest of them.
@@ -380,7 +436,8 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   let rise = 0;
   let gable = false;
   let outline: Outline | null = null;
-  if (f && !f.merge) outline = outlineOf(f.rings);
+  // A footprint delivered in pieces has cuts where it has no walls.
+  if (f && !f.merge && !f.pieces) outline = outlineOf(f.rings);
   // Too large to measure cell by cell against every edge: fall back on the cells alone.
   if (outline && cells * outline.count > 4e7) outline = null;
   if (shape !== ROOF.FLAT) {

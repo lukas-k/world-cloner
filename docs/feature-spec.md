@@ -36,6 +36,8 @@ does not work without it.
 | Zip download of a ready saves folder                         | 5     | 1    | The deliverable.                                                                                                                                     |
 | Install steps after download, per operating system           | 5     | 1    | Asked for; the saves folder is the one step people get stuck on.                                                                                     |
 | Second map source (vector tiles) when the detailed one fails | 5     | 3    | The public OpenStreetMap query servers are often busy and turn some websites away altogether. Without a fallback, worlds come out without buildings. |
+| Buildings mapped in parts, real roof shapes, mapped colours  | 5     | 4    | Landmarks are what people look for first. Built as one block, a cathedral is a glass tower.                                                          |
+| Buildings and heights from Overture Maps                     | 5     | 3    | Outside well-mapped regions most buildings are missing from OpenStreetMap, and most heights everywhere. Jaipur: 73 buildings mapped, 1,053 traced.   |
 | Terrain-only fallback when every map server fails            | 3     | 1    | Last resort; a clear notice beats an error.                                                                                                          |
 | Opens in Minecraft 1.18.2 and everything newer               | 5     | 2    | One format, upgraded by the game itself. Checked against real servers.                                                                               |
 
@@ -64,15 +66,19 @@ does not work without it.
 - Buildings are drawn at 1 m and 2 m per block. At 5 m and 10 m towns become a texture.
 - Elevation data is 10 to 30 m resolution in most of the world. In downtowns with
   very tall buildings the ground can be bumpy, because the survey saw roofs.
-- Houses get a gabled roof of stair blocks with the ridge along their length; wide
-  ones a shallower roof of slabs. The ridge follows the grid, so a house standing at an
-  angle has a stepped ridge, and the real roof shape (hipped, mansard, a spire) is not
-  known.
-- Map data is OpenStreetMap: a place is as detailed as its mappers made it.
-- When the detailed map server does not answer in 12 seconds the world is built from
-  vector tiles instead, and the result says so. Such a world has no single trees or
-  tree rows, houses that touch and have the same height become one building, building
-  types are guessed from size and height, and bridges, roads and water are the same.
-  Building it again later usually gets the full detail.
+- Roofs follow the mapped shape (gabled, hipped, pyramidal, dome, lean-to and more)
+  and height. Where no shape is mapped, houses get a gabled roof with the ridge along
+  their length. Walls at an angle to the grid are stepped; that is what blocks do.
+- Buildings mapped in parts (towers, naves, setbacks) are built part by part. An
+  ornament floating above another part (a finial, a cross) is left out: a column of
+  the world holds one body.
+- Map data is OpenStreetMap: a place is as detailed as its mappers made it. Where few
+  buildings are mapped, Overture Maps adds footprints traced from aerial imagery;
+  those have a shape and sometimes a height, nothing more.
+- When the detailed map server does not answer in 12 seconds, roads, water and land
+  cover come from vector tiles instead, and the result says so. Such a world has no
+  single trees or tree rows; buildings then come from Overture Maps (from the vector
+  tiles if that fails too, where houses that touch become one building). Building it
+  again later usually gets the full detail.
 - Bridges ramp in a straight line between the ground at their two ends. A bridge that
   really arches high over the water is lower in the game.
