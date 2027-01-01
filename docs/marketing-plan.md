@@ -26,7 +26,7 @@ world, free, in the browser._
 
 Always true, always included:
 
-- It is for Java Edition on a computer, 1.18.2 or newer. Not Bedrock.
+- It is for Java Edition on a computer, 1.21.1 or newer.
 - Houses are in the right place with the right footprint and roughly the right
   height and a plausible roof. They are not copies of the real facades.
 - Made by one person with an AI coding agent (never hidden; the public

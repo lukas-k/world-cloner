@@ -47,7 +47,7 @@ does not work without it.
 | Fields with different crops                                  | 3     | 1    | Mapped farmland is one shape for many fields; as one crop, or as bare soil, it looked like nothing on earth.                                         |
 | Laser-survey elevation where it exists (Mapterhorn)          | 4     | 2    | 1 to 2 m instead of 10 to 30 m: road cuttings, banks and dikes are in the data. Much of Europe and North America has it.                             |
 | Terrain-only fallback when every map server fails            | 3     | 1    | Last resort; a clear notice beats an error.                                                                                                          |
-| Opens in Minecraft 1.18.2 and everything newer               | 5     | 2    | One format, upgraded by the game itself. Checked against real servers.                                                                               |
+| Opens in Minecraft 1.21.1 and everything newer               | 5     | 2    | One format, upgraded by the game itself. Checked against real servers.                                                                               |
 
 ## Out, and why
 

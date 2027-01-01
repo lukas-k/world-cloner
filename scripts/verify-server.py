@@ -50,8 +50,8 @@ checks.append({"x": 40000, "y": -64, "z": 40000, "block": "minecraft:air"})
 for c in checks:
     send(f"forceload add {c['x']} {c['z']}")
 time.sleep(4)
-# Blocks renamed after 1.18.2: the upgraded world holds the new name.
-RENAMED = {"minecraft:grass": "minecraft:short_grass"}
+# Blocks renamed after the version the world is written for: the upgraded world holds the new name.
+RENAMED = {}
 passed = failed = 0
 for c in checks:
     ok = False

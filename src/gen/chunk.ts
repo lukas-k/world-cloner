@@ -1,9 +1,13 @@
 import { NbtWriter, TAG } from './nbt';
 import { AIR, BLOCKS, BLOCK_COUNT, MIN_SECTION, SECTION_COUNT, WORLD_HEIGHT } from './blocks';
 
-/** World format we write: Java Edition 1.18.2. Newer versions upgrade it. */
-export const DATA_VERSION = 2975;
-export const VERSION_NAME = '1.18.2';
+/**
+ * World format we write: Java Edition 1.21.1. Newer versions upgrade it. Older
+ * ones cannot open it: 1.21 is what gives free-standing text, hanging signs and
+ * a good hundred more blocks to build with.
+ */
+export const DATA_VERSION = 3955;
+export const VERSION_NAME = '1.21.1';
 
 /** Blocks of one chunk, index = ((y - MIN_Y) * 16 + z) * 16 + x. */
 export const CHUNK_VOLUME = 16 * 16 * WORLD_HEIGHT;
@@ -28,7 +32,7 @@ export function writeChunkNbt(w: NbtWriter, cx: number, cz: number, blocks: Uint
   w.int('xPos', cx);
   w.int('yPos', MIN_SECTION);
   w.int('zPos', cz);
-  w.string('Status', 'full');
+  w.string('Status', 'minecraft:full');
   w.long('LastUpdate', 0);
   w.long('InhabitedTime', 0);
   w.byte('isLightOn', 0);

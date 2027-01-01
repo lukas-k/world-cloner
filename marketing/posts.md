@@ -45,7 +45,7 @@ is Hallstatt, Austria, straight from map data
 > 2 km at 1 block per metre, or up to 20 km at coarser scales), it downloads
 > elevation and OpenStreetMap data and builds the world in your browser. No
 > account, no mod, nothing to install: you get a zip to drop into your saves
-> folder. Java Edition 1.18.2 or newer.
+> folder. Java Edition 1.21.1 or newer.
 >
 > What to expect: terrain, water, roads and forests are real. Houses stand
 > where they really stand, with the right footprint and about the right height,
@@ -121,7 +121,7 @@ Upload twice: `world-cloner-demo.mp4` as a normal video and
 > Shown: Hallstatt, Austria, 760 x 760 blocks at 1 block per metre. The fly-around
 > is a 3D render of the generated world.
 >
-> Works with Java Edition 1.18.2 and newer. Map data (c) OpenStreetMap
+> Works with Java Edition 1.21.1 and newer. Map data (c) OpenStreetMap
 > contributors.
 >
 > Not an official Minecraft product. Not approved by or associated with Mojang
@@ -150,7 +150,7 @@ them fresh from the site so they carry full detail.
 > turns any place into a world: https://worldcloner.app. Houses are in their
 > real positions with their real footprints; walls and roofs are generic.
 >
-> Java Edition 1.18.2 or newer. Creative, cheats on. Outside the map the world
+> Java Edition 1.21.1 or newer. Creative, cheats on. Outside the map the world
 > is empty.
 >
 > Map data (c) OpenStreetMap contributors (ODbL). Elevation: Mapzen terrain
@@ -175,7 +175,7 @@ browser)
 > Terrarium elevation tiles and OpenStreetMap data (Overpass, with OpenFreeMap
 > vector tiles as fallback), rasterises everything into a per-column model and
 > writes the Anvil region files and level.dat itself. The world is in the
-> 1.18.2 format, which every later version upgrades on load.
+> 1.21.1 format, which every later version upgrades on load.
 >
 > Things that were harder than expected: the sea (OSM has coastlines, not sea
 > polygons, so it is a flood fill with a vote on which side is water), broken

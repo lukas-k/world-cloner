@@ -1,6 +1,6 @@
 // Block registry. Every block state the generator can place gets a small
 // integer id; chunks store ids and translate to palette entries on write.
-// Names are the Java Edition 1.18.2 ones (newer versions rename on load).
+// Names are the Java Edition 1.21.1 ones (newer versions rename on load).
 
 export interface BlockDef {
   name: string;
@@ -63,7 +63,7 @@ export const SPRUCE_LOG = def('spruce_log', 0x3b2912, { axis: 'y' });
 export const OAK_LEAVES = def('oak_leaves', 0x3f7a26, { persistent: 'true' });
 export const BIRCH_LEAVES = def('birch_leaves', 0x5f8f3c, { persistent: 'true' });
 export const SPRUCE_LEAVES = def('spruce_leaves', 0x2f5a37, { persistent: 'true' });
-export const SHORT_GRASS = def('grass', 0x79ad52);
+export const SHORT_GRASS = def('short_grass', 0x79ad52);
 export const FERN = def('fern', 0x5f8f42);
 export const DANDELION = def('dandelion', 0xe9d53a);
 export const POPPY = def('poppy', 0xc9352b);

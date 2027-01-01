@@ -74,7 +74,7 @@ describe('chunk', () => {
     expect(nbt.xPos).toBe(-3);
     expect(nbt.zPos).toBe(7);
     expect(nbt.yPos).toBe(-4);
-    expect(nbt.Status).toBe('full');
+    expect(nbt.Status).toBe('minecraft:full');
     const sections = nbt.sections as Compound[];
     expect(sections).toHaveLength(24);
     expect(sections.map((s) => s.Y)).toEqual(Array.from({ length: 24 }, (_, i) => i - 4));
@@ -100,8 +100,8 @@ describe('chunk', () => {
 });
 
 describe('block list', () => {
-  it('only names blocks and block states that Java Edition 1.18.2 has', () => {
-    const known = JSON.parse(readFileSync(new URL('./fixtures/blocks-1.18.2.json', import.meta.url), 'utf8')) as Record<string, Record<string, string[]>>;
+  it('only names blocks and block states that Java Edition 1.21.1 has', () => {
+    const known = JSON.parse(readFileSync(new URL('./fixtures/blocks-1.21.1.json', import.meta.url), 'utf8')) as Record<string, Record<string, string[]>>;
     for (const block of BLOCKS) {
       const states = known[block.name.replace('minecraft:', '')];
       expect(states, block.name).toBeDefined();
@@ -135,7 +135,7 @@ describe('level.dat', () => {
     expect(data.GameType).toBe(1);
     expect(data.allowCommands).toBe(1);
     expect([data.SpawnX, data.SpawnY, data.SpawnZ]).toEqual([4, 70, -9]);
-    expect((data.Version as Compound).Name).toBe('1.18.2');
+    expect((data.Version as Compound).Name).toBe('1.21.1');
     const dims = (data.WorldGenSettings as Compound).dimensions as Compound;
     const overworld = ((dims['minecraft:overworld'] as Compound).generator as Compound).settings as Compound;
     expect(overworld.layers).toEqual([{ block: 'minecraft:air', height: 1 }]);

@@ -14,7 +14,7 @@ export interface LevelOptions {
  * level.dat for a world whose overworld generates nothing outside the chunks
  * we ship (a flat generator with a single air layer). Nether and End use the
  * stock generators so the game treats the world as a normal, non-experimental
- * one. Field names and types mirror what a vanilla 1.18.2 server writes.
+ * one. Field names and types mirror what a vanilla 1.21.1 server writes.
  */
 export function buildLevelDat(opts: LevelOptions): Uint8Array {
   const w = new NbtWriter(8192);
@@ -66,6 +66,11 @@ export function buildLevelDat(opts: LevelOptions): Uint8Array {
 
   w.int('WanderingTraderSpawnChance', 25);
   w.int('WanderingTraderSpawnDelay', 24000);
+  w.beginCompound('DragonFight');
+  w.byte('NeedsStateScanning', 1);
+  w.byte('DragonKilled', 0);
+  w.byte('PreviouslyKilled', 0);
+  w.endCompound();
   w.beginCompound('CustomBossEvents');
   w.endCompound();
   w.beginList('ScheduledEvents', TAG.Compound, 0);

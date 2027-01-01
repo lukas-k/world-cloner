@@ -12,7 +12,7 @@ may not read directly.
 ![Hallstatt, Austria, as a generated world: block houses with gabled roofs on a lake shore under a forested mountain](marketing/media/hallstatt-3d.jpg)
 
 - **What is in and what is not:** [docs/feature-spec.md](docs/feature-spec.md)
-- **Opens in:** Minecraft: Java Edition 1.18.2 and newer (the game upgrades the world on first open)
+- **Opens in:** Minecraft: Java Edition 1.21.1 and newer (the game upgrades the world on first open)
 
 ## How it works
 
@@ -85,7 +85,7 @@ Mojang, a matching Java, and your acceptance of the
 python3 scripts/verify-server.py --accept-eula server.jar /path/to/java out
 ```
 
-Worlds from this code were checked this way on 1.18.2, 1.21.11 and 26.4.1.
+Worlds from this code were checked this way on 1.21.1 and 26.4.1.
 
 ### Pictures and video
 
