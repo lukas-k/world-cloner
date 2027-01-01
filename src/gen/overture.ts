@@ -12,7 +12,15 @@ import { roofBlock, wallBlock } from './palette';
 import type { RawTile } from './tiles';
 
 const CATALOG_URL = 'https://stac.overturemaps.org/catalog.json';
-const ARCHIVE_URL = (release: string) => `https://tiles.overturemaps.org/${release}/buildings.pmtiles`;
+/**
+ * Where the archive has been served from. Overture has moved it before (the
+ * second address answered until the end of 2026 and now says "gone"), so each
+ * is tried in turn.
+ */
+const ARCHIVE_URLS = [
+  (release: string) => `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${release}/buildings.pmtiles`,
+  (release: string) => `https://tiles.overturemaps.org/${release}/buildings.pmtiles`,
+];
 /** Used when the list of releases cannot be read. Old releases are taken down after a while, so the list is asked first. */
 const KNOWN_RELEASE = '2026-12-16.0';
 const MAX_TILES = 16;
@@ -23,7 +31,8 @@ let release: Promise<string> | null = null;
 export function latestRelease(signal?: AbortSignal): Promise<string> {
   release ??= (async () => {
     try {
-      const catalog = (await (await fetch(CATALOG_URL, { signal })).json()) as { links?: { rel?: string; href?: string }[] };
+      const catalog = (await (await fetch(CATALOG_URL, { signal })).json()) as { latest?: unknown; links?: { rel?: string; href?: string }[] };
+      if (typeof catalog.latest === 'string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(catalog.latest)) return catalog.latest;
       const names = (catalog.links ?? []).flatMap((link) => (link.rel === 'child' ? (/\/(\d{4}-\d{2}-\d{2}\.\d+)\//.exec(link.href ?? '')?.[1] ?? []) : []));
       return names.sort().pop() ?? KNOWN_RELEASE;
     } catch {
@@ -36,8 +45,22 @@ export function latestRelease(signal?: AbortSignal): Promise<string> {
 
 /** The tiles of the buildings archive that cover the area, unpacked. */
 export async function fetchOverture(bbox: Bbox, onProgress: (fraction: number) => void = () => {}, signal?: AbortSignal): Promise<RawTile[]> {
-  const archive = new PMTiles(ARCHIVE_URL(await latestRelease(signal)));
-  const header = await archive.getHeader();
+  const version = await latestRelease(signal);
+  let archive: PMTiles | null = null;
+  let header: Awaited<ReturnType<PMTiles['getHeader']>> | null = null;
+  let failure: unknown;
+  for (const address of ARCHIVE_URLS) {
+    try {
+      const candidate = new PMTiles(address(version));
+      header = await candidate.getHeader();
+      archive = candidate;
+      break;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      failure = err;
+    }
+  }
+  if (!archive || !header) throw failure instanceof Error ? failure : new Error('Overture buildings are not reachable');
   const zoom = header.maxZoom;
   const range = (z: number) => {
     const n = 2 ** z;
@@ -55,7 +78,7 @@ export async function fetchOverture(bbox: Bbox, onProgress: (fraction: number) =
   const tiles: RawTile[] = [];
   const worker = async () => {
     for (let job = jobs.pop(); job; job = jobs.pop()) {
-      const tile = await archive.getZxy(zoom, ((job.x % size) + size) % size, job.y, signal);
+      const tile = await archive!.getZxy(zoom, ((job.x % size) + size) % size, job.y, signal);
       if (tile?.data) tiles.push({ z: zoom, x: job.x, y: job.y, data: new Uint8Array(tile.data) });
       onProgress((total - jobs.length) / total);
     }

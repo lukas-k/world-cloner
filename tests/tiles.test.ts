@@ -4,7 +4,7 @@ import * as B from '../src/gen/blocks';
 import { type LineFeature, ROOF, S } from '../src/gen/features';
 import { generateWorld } from '../src/gen/generate';
 import { NO_WATER, WorldModel } from '../src/gen/model';
-import { latestRelease, parseOverture } from '../src/gen/overture';
+import { fetchOverture, latestRelease, parseOverture } from '../src/gen/overture';
 import { buildBridges } from '../src/gen/structures';
 import { parseTiles, pickTileZoom, type RawTile } from '../src/gen/tiles';
 import { gridSize } from '../src/lib/geo';
@@ -493,6 +493,25 @@ describe('Overture buildings', () => {
           }),
         )) as typeof fetch;
       expect(await latestRelease()).toBe('2027-01-20.1');
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  it('tries the next address when one has gone away', async () => {
+    const real = globalThis.fetch;
+    const asked: string[] = [];
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes('catalog.json')) return new Response(JSON.stringify({ latest: '2026-12-16.0' }));
+        asked.push(new URL(url).host);
+        return new Response('gone', { status: 410 });
+      }) as typeof fetch;
+      await expect(fetchOverture({ west: 9.94, south: 51.53, east: 9.95, north: 51.54 })).rejects.toThrow();
+      expect(new Set(asked).size).toBe(2);
+      expect(asked[0]).toContain('amazonaws.com');
+      expect(asked[asked.length - 1]).toBe('tiles.overturemaps.org');
     } finally {
       globalThis.fetch = real;
     }
