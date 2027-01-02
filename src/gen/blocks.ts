@@ -122,6 +122,7 @@ export const JUNGLE_PLANKS = def('jungle_planks', 0xa07351);
 export const CRIMSON_PLANKS = def('crimson_planks', 0x653147);
 export const WARPED_PLANKS = def('warped_planks', 0x2b6963);
 export const TUFF = def('tuff', 0x6c6d66);
+export const POLISHED_GRANITE = def('polished_granite', 0x9a6b59);
 export const CALCITE = def('calcite', 0xdfe0dc);
 export const DRIPSTONE_BLOCK = def('dripstone_block', 0x866b5c);
 export const BLACK_CONCRETE = def('black_concrete', 0x080a0f);
@@ -196,6 +197,8 @@ export const ROOF_SETS: readonly RoofSet[] = [
   roofSet(CUT_COPPER, 'cut_copper'),
   roofSet(WEATHERED_CUT_COPPER, 'weathered_cut_copper'),
   roofSet(OXIDIZED_CUT_COPPER, 'oxidized_cut_copper'),
+  roofSet(TUFF, 'tuff'),
+  roofSet(POLISHED_GRANITE, 'polished_granite'),
   roofSet(OAK_PLANKS, 'oak'),
   roofSet(SPRUCE_PLANKS, 'spruce'),
   roofSet(BIRCH_PLANKS, 'birch'),
@@ -236,6 +239,11 @@ function door(name: string, color: number): { lower: number[]; upper: number[] }
   return { lower: half('lower'), upper: half('upper') };
 }
 export const DOORS = [door('oak_door', 0x8f7748), door('spruce_door', 0x6a5030), door('dark_oak_door', 0x4a3520)];
+
+export const SMOOTH_STONE_SLAB = def('smooth_stone_slab', 0xa3a3a3, { type: 'bottom', waterlogged: 'false' });
+
+/** The lower slab of every block that has one: half a step on ground of that block. */
+export const SLAB_OF = new Map<number, number>([...ROOF_SETS.map((set): [number, number] => [set.block, set.slab]), [SMOOTH_STONE, SMOOTH_STONE_SLAB]]);
 
 export const LANTERN = def('lantern', 0xf2c15a, { hanging: 'false', waterlogged: 'false' });
 

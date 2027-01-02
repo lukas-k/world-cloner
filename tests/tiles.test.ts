@@ -252,7 +252,7 @@ describe('bridges', () => {
       const cx = key % m.chunksX;
       const cz = (key / m.chunksX) | 0;
       for (const v of list) {
-        if ((v & 0xfff) !== B.CYAN_TERRACOTTA) continue;
+        if ((v & 0xfff) !== B.STONE) continue;
         const x = cx * 16 + ((v >> 12) & 15);
         const z = cz * 16 + ((v >> 16) & 15);
         if (z === 20) row[x] = (v >>> 20) + B.MIN_Y;

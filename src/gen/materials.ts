@@ -3,7 +3,7 @@ import { LEAF, PAVED, S } from './features';
 import { hash2, noise2 } from './raster';
 
 const EARTH = [B.COARSE_DIRT, B.DIRT_PATH, B.COARSE_DIRT, B.DIRT_PATH, B.GRAVEL, B.DIRT_PATH, B.SAND];
-const YARDS = [B.ANDESITE, B.STONE, B.GRAVEL, B.COBBLESTONE, B.POLISHED_ANDESITE, B.SMOOTH_STONE, B.STONE_BRICKS];
+const YARDS = [B.ANDESITE, B.COBBLESTONE, B.GRAVEL, B.POLISHED_ANDESITE, B.STONE_BRICKS, B.ANDESITE, B.SMOOTH_STONE];
 
 export const CROP = { PASTURE: 0, RIPE: 1, GREEN: 2, ROOTS: 3, FALLOW: 4, RAPE: 5 } as const;
 
@@ -30,7 +30,9 @@ export function cropOf(roll: number): number {
 export function roadBlock(paved: number, x: number, z: number): number {
   switch (paved) {
     case PAVED.CONCRETE:
-      return B.LIGHT_GRAY_CONCRETE;
+      return B.POLISHED_ANDESITE;
+    case PAVED.CYCLE:
+      return B.POLISHED_GRANITE;
     case PAVED.SETT:
       return hash2(x, z, 60) % 100 < 20 ? B.ANDESITE : B.STONE_BRICKS;
     case PAVED.COBBLE:
@@ -40,8 +42,9 @@ export function roadBlock(paved: number, x: number, z: number): number {
     case PAVED.SIDEWALK:
       return B.SMOOTH_STONE;
     default:
-      // Asphalt: lighter than black, greyer than stone.
-      return B.CYAN_TERRACOTTA;
+      // Asphalt, as grey as a road is in daylight. Plain stone also comes as a slab, and half
+      // steps are what let a player walk up a sloping street without jumping.
+      return B.STONE;
   }
 }
 
@@ -73,7 +76,7 @@ export function topBlock(cls: number, variant: number, x: number, z: number, sca
       return r < 45 ? B.GRASS_BLOCK : r < 80 ? B.LIGHT_GRAY_CONCRETE : B.GRAVEL;
     }
     case S.ROAD:
-      if (variant & PAVED.MARKING) return B.WHITE_CONCRETE;
+      if (variant & PAVED.MARKING) return B.SMOOTH_QUARTZ;
       return roadBlock(variant, x, z);
     case S.PAVING:
       return variant === PAVED.ASPHALT ? B.POLISHED_ANDESITE : roadBlock(variant, x, z);

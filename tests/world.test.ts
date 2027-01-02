@@ -291,7 +291,7 @@ describe('generateWorld', () => {
   });
 
   it('paves the road, fills the lake and raises the building', () => {
-    expect(blockAt(ox + 30, 64, oz + 40)).toBe('minecraft:cyan_terracotta');
+    expect(blockAt(ox + 30, 64, oz + 40)).toBe('minecraft:stone');
     expect(blockAt(ox + 60, 63, oz + 15)).toBe('minecraft:water');
     expect(blockAt(ox + 60, 64, oz + 15)).toBe('minecraft:air');
     // Wall at the footprint edge, rooms inside, roof 12 blocks up.
@@ -852,20 +852,13 @@ describe('streets', () => {
     const { f, top } = town();
     // Two lanes are 6.6 m: seven blocks, z 47..53, with a pavement two wide either side.
     expect(f.lines.find((l) => l.cls === S.ROAD && l.width === 7)).toBeDefined();
-    expect(top(20, 47)).toBe('cyan_terracotta');
+    expect(top(20, 47)).toBe('stone');
     expect(top(20, 46)).toBe('smooth_stone');
     expect(top(20, 45)).toBe('smooth_stone');
     expect(top(20, 44)).toBe('grass_block');
     expect(top(20, 55)).toBe('smooth_stone');
     // Painted in dashes of three.
-    expect([19, 20, 21, 22, 23, 24].map((x) => top(x, 50))).toEqual([
-      'white_concrete',
-      'white_concrete',
-      'cyan_terracotta',
-      'cyan_terracotta',
-      'cyan_terracotta',
-      'white_concrete',
-    ]);
+    expect([19, 20, 21, 22, 23, 24].map((x) => top(x, 50))).toEqual(['smooth_quartz', 'smooth_quartz', 'stone', 'stone', 'stone', 'smooth_quartz']);
     // The side street is set in stone.
     expect(top(50, 80)).toMatch(/stone_bricks|andesite/);
   });
@@ -881,8 +874,8 @@ describe('streets', () => {
     const { top } = town([node(50, { highway: 'crossing', crossing: 'zebra' }, 30, 50.5), node(51, { highway: 'crossing', crossing: 'unmarked' }, 70, 50.5)]);
     // Stripes side by side from kerb to kerb, each running along the road.
     const across = [47, 48, 49, 50, 51, 52, 53].map((z) => top(30, z));
-    expect(across).toEqual(['cyan_terracotta', 'white_concrete', 'cyan_terracotta', 'white_concrete', 'cyan_terracotta', 'white_concrete', 'cyan_terracotta']);
-    expect(top(70, 48)).toBe('cyan_terracotta');
+    expect(across).toEqual(['stone', 'smooth_quartz', 'stone', 'smooth_quartz', 'stone', 'smooth_quartz', 'stone']);
+    expect(top(70, 48)).toBe('stone');
   });
 
   it('counts streets people walk down as roads, but not footpaths', () => {
@@ -894,10 +887,16 @@ describe('streets', () => {
   it('makes a road level from side to side where it runs along a slope', () => {
     const m = new WorldModel(60, 40, 1);
     // The land rises one block a cell to the south.
-    for (let z = 0; z < 40; z++) for (let x = 0; x < 60; x++) m.ground[z * 60 + x] = 60 + z;
+    for (let z = 0; z < 40; z++) {
+      for (let x = 0; x < 60; x++) {
+        m.elev[z * 60 + x] = z;
+        m.ground[z * 60 + x] = 60 + z;
+      }
+    }
+    const fit = { metersPerBlock: 1, baseY: 60, minElevation: 0, maxElevation: 40, seaY: 60 };
     const road: LineFeature = { cls: S.ROAD, width: 5, pts: new Float32Array([0, 20.5, 60, 20.5]), bridge: false, variant: 0 };
     paintSurface(m, { areas: [], lines: [road], waterLines: [], bridges: [], barriers: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 });
-    levelRoads(m, [road]);
+    levelRoads(m, [road], fit);
     const across = [18, 19, 20, 21, 22].map((z) => m.ground[z * 60 + 30]);
     expect(new Set(across).size).toBe(1);
     expect(across[0]).toBe(80);
@@ -1047,5 +1046,76 @@ describe('roofs without gaps', () => {
         }
       }
     }
+  });
+});
+
+describe('ground a player can walk up', () => {
+  const fit = { metersPerBlock: 1, baseY: 60, minElevation: 0, maxElevation: 40, seaY: 60 };
+  /** A street running uphill to the east at the given grade, with pavements, between houses. */
+  function hill(grade: number) {
+    const m = new WorldModel(80, 40, 1);
+    for (let z = 0; z < 40; z++) {
+      for (let x = 0; x < 80; x++) {
+        m.elev[z * 80 + x] = x * grade;
+        m.ground[z * 80 + x] = 60 + Math.round(x * grade);
+      }
+    }
+    const road: LineFeature = { cls: S.ROAD, width: 5, pts: new Float32Array([0, 20.5, 80, 20.5]), bridge: false, variant: 0, sidewalk: 2 };
+    paintSurface(m, { areas: [], lines: [road], waterLines: [], bridges: [], barriers: [], buildings: [], trees: [], treeRows: [], coast: [], roadMeters: 0 });
+    levelRoads(m, [road], fit);
+    /** Height of the walking surface in half blocks. */
+    const top = (x: number, z: number) => {
+      const i = z * 80 + x;
+      const onTop = BLOCKS[m.decor[i]].name;
+      return m.ground[i] * 2 + 2 + (onTop.endsWith('_slab') ? 1 : 0);
+    };
+    return { m, top };
+  }
+
+  it('rises by half blocks along a sloping street, never by a whole one', () => {
+    const { m, top } = hill(0.25);
+    let slabs = 0;
+    for (let x = 6; x < 74; x++) {
+      expect(Math.abs(top(x + 1, 20) - top(x, 20))).toBeLessThanOrEqual(1);
+      if (BLOCKS[m.decor[20 * 80 + x]].name === 'minecraft:stone_slab') slabs++;
+    }
+    // Ten metres up over forty: about every other step is a slab.
+    expect(slabs).toBeGreaterThan(20);
+    expect(top(70, 20) - top(10, 20)).toBeGreaterThanOrEqual(28);
+  });
+
+  it('lays the pavement half a block above the road, two cells wide', () => {
+    const { m, top } = hill(0);
+    // Road z 18..22, pavement z 16..17 and 23..24.
+    for (const z of [16, 17, 23, 24]) {
+      expect(m.surf[z * 80 + 40]).toBe(S.PAVING);
+      expect(top(40, z) - top(40, 20)).toBe(1);
+      expect(BLOCKS[m.decor[z * 80 + 40]].name).toBe('minecraft:smooth_stone_slab');
+    }
+    expect(m.surf[15 * 80 + 40]).toBe(S.DEFAULT);
+  });
+
+  it('paints bays in a car park and leaves road markings out of junctions', () => {
+    const grid = { bbox: { west: 0, south: 0, east: 0.001, north: 0.001 }, w: 100, h: 100, scale: 1 };
+    const at = (x: number, z: number) => ({ lon: (x / 100) * 0.001, lat: 0.001 - (z / 100) * 0.001 });
+    const f = parseOsm(
+      [
+        { type: 'way', id: 1, tags: { amenity: 'parking' }, geometry: [at(10, 10), at(50, 10), at(50, 40), at(10, 40), at(10, 10)] },
+        { type: 'way', id: 2, tags: { highway: 'secondary', lanes: '2', name: 'High Street' }, geometry: [at(0, 70.5), at(100, 70.5)] },
+        { type: 'way', id: 3, tags: { highway: 'secondary', lanes: '2', name: 'Cross Street' }, geometry: [at(60.5, 50), at(60.5, 100)] },
+      ],
+      grid,
+    );
+    const m = new WorldModel(100, 100, 1);
+    paintSurface(m, f);
+    let lines = 0;
+    let open = 0;
+    for (let z = 10; z < 40; z++) for (let x = 10; x < 50; x++) m.variant[z * 100 + x] & 64 ? lines++ : open++;
+    expect(lines).toBeGreaterThan(100);
+    expect(open).toBeGreaterThan(lines * 2);
+    // The line down High Street stops for Cross Street.
+    const marked = (x: number) => (m.variant[70 * 100 + x] & 64) !== 0;
+    expect([57, 58, 59, 60, 61, 62, 63].some(marked)).toBe(false);
+    expect([30, 31, 32, 33, 34, 35].some(marked)).toBe(true);
   });
 });

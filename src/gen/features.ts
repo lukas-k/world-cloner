@@ -1,5 +1,6 @@
 // Turns raw OpenStreetMap elements into drawable features in grid space.
 import type { Bbox } from '../lib/geo';
+import { lookAt } from './look';
 import { roofBlock, wallBlock } from './palette';
 import { hash2 } from './raster';
 
@@ -55,6 +56,8 @@ export interface AreaFeature {
   prio: number;
   size: number;
   rings: Float32Array[];
+  /** A car park: bays are painted on it. */
+  parking?: boolean;
 }
 
 export interface LineFeature {
@@ -71,12 +74,14 @@ export interface LineFeature {
   marked?: boolean;
   /** How a bridge is built, where mapped. */
   structure?: BridgeStructure;
+  /** The name of the street, where it has one. */
+  name?: string;
 }
 
 export type BridgeStructure = 'arch' | 'truss' | 'suspension' | 'cable-stayed';
 
 /** What a road or path is surfaced with. MARKING is added on cells that carry white paint. */
-export const PAVED = { ASPHALT: 0, CONCRETE: 1, SETT: 2, COBBLE: 3, GRAVEL: 4, SIDEWALK: 5, MARKING: 64 } as const;
+export const PAVED = { ASPHALT: 0, CONCRETE: 1, SETT: 2, COBBLE: 3, GRAVEL: 4, SIDEWALK: 5, CYCLE: 6, MARKING: 64 } as const;
 
 /** 'auto' means the source does not say; the kind is then guessed from size and height. */
 export type BuildingKind =
@@ -485,6 +490,7 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     roadMeters: 0,
   };
   const widthBlocks = (meters: number) => Math.max(1, Math.round(meters / scale));
+  const redCycleways = ['north sea', 'central europe', 'nordic'].includes(lookAt((bbox.south + bbox.north) / 2, (bbox.west + bbox.east) / 2, 0).name);
 
   for (const el of elements) {
     const tags = el.tags;
@@ -564,12 +570,15 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
                   ? PAVED.GRAVEL
                   : PAVED.ASPHALT;
         const line: LineFeature = { cls, width: widthBlocks(meters), pts, bridge: !!tags.bridge && tags.bridge !== 'no', variant: cls === S.ROAD || cls === S.PAVING ? paved : 0 };
+        // Cycle paths are red where that is the custom.
+        if (highway === 'cycleway' && paved === PAVED.ASPHALT && cls === S.PAVING && redCycleways) line.variant = PAVED.CYCLE;
         if (cls === S.ROAD) {
           const sidewalk = tags.sidewalk ?? tags['sidewalk:both'] ?? '';
           if (sidewalk === 'both' || sidewalk === 'left' || sidewalk === 'right' || sidewalk === 'yes') line.sidewalk = 2;
           else if (sidewalk === '' && WALKED.has(highway)) line.sidewalk = 1;
           line.marked = line.width >= 7 && paved === PAVED.ASPHALT && highway !== 'pedestrian' && highway !== 'living_street';
         }
+        if (tags.name) line.name = tags.name;
         if (line.bridge) line.structure = bridgeStructure(tags);
         (line.bridge ? f.bridges : f.lines).push(line);
         // Streets people walk down count as roads; footpaths, cycle paths and steps do not.
@@ -642,7 +651,7 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
       continue;
     }
     const c = classifyArea(tags, el.id, scale);
-    if (c) f.areas.push({ ...c, rings, size: ringSize(rings) });
+    if (c) f.areas.push({ ...c, rings, size: ringSize(rings), parking: tags.amenity === 'parking' || undefined });
   }
 
   // Low priority first, big before small, so detail ends up on top.

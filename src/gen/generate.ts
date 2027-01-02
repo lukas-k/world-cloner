@@ -116,7 +116,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   if (inputs.landcover) applyLandcover(m, inputs.landcover, grid, latitude);
   const fit = fitVertical(m, scale <= 2 ? Math.max(tallestBuilding(features.buildings, scale), tallestBuilding(known, scale)) : 0);
   applyHeights(m, fit);
-  levelRoads(m, features.lines);
+  levelRoads(m, features.lines, fit);
   shapeWater(m, fit);
   levelPiers(m);
   fillDefaultSurface(m, latitude);

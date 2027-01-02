@@ -89,6 +89,9 @@ does not work without it.
 - Buildings mapped in parts (towers, naves, setbacks) are built part by part. An
   ornament floating above another part (a finial, a cross) is left out: a column of
   the world holds one body.
+- Sealed ground rises in half blocks (slabs), so a sloping street is walked up, not
+  jumped up; pavements lie half a block above their road. Grass has no half block, so a
+  lawn still steps by whole blocks.
 - Pavements are laid where mapped, and otherwise along streets with houses on them.
   Street lamps stand where mapped; where none are mapped in the whole area, one every
   26 m on the pavements. Bridge piers stand at even distances, not where the real ones
