@@ -1,6 +1,8 @@
 // Generate a world from the command line, the same way the web app does.
 //   npm run generate -- <west,south,east,north> [scale=1] [outDir=out] [name]
 // Writes <outDir>/<name>.zip, the unpacked world folder and a preview PNG.
+import sharp from 'sharp';
+import { type DecodeImage, fetchPhotos, type StreetPhoto } from '../src/gen/photos';
 import { fetchRoofs, type RoofModel } from '../src/gen/roofs3d';
 import { fetchSwissHeights, type MeasuredHeight } from '../src/gen/swiss';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -138,6 +140,26 @@ const heights =
       })
     : null;
 if (heights) console.log(`measured heights: ${heights.length}`);
+// PHOTOS=0 leaves out the street photographs.
+const decodePhoto: DecodeImage = async (bytes) => {
+  const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return { width: info.width, height: info.height, rgba: new Uint8Array(data) };
+};
+const photos =
+  scale <= 2 && process.env.PHOTOS !== '0'
+    ? await cached<StreetPhoto[] | null>(
+        'photos.json',
+        () => fetchPhotos(bbox, decodePhoto),
+        (value) => strToU8(JSON.stringify(value && value.map((p) => ({ ...p, rgba: Buffer.from(p.rgba).toString('base64') })))),
+        (bytes) =>
+          (JSON.parse(strFromU8(bytes)) as (Omit<StreetPhoto, 'rgba'> & { rgba: string })[] | null)?.map((p) => ({ ...p, rgba: new Uint8Array(Buffer.from(p.rgba, 'base64')) })) ??
+          null,
+      ).catch((err) => {
+        console.warn(`Street photographs failed: ${err.message}`);
+        return null;
+      })
+    : null;
+if (photos) console.log(`street photographs: ${photos.length}`);
 // Round the area, roads and water come from the tiles even when the detailed map answered.
 const tiles = osm && ring === 0 ? null : tilesLoaded;
 console.log(`elevation: ${elevation.fine ? 'laser surveys (Mapterhorn)' : 'world-wide tiles'}`);
@@ -146,7 +168,7 @@ lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.lengt
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
 const result = generateWorld(
   { bbox, scale, name, gameMode, ring },
-  { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, places },
+  { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, photos, places },
 );
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);

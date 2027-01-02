@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 // Builds a world off the main thread: download the data, generate, hand back the zip.
+import { type DecodeImage, fetchPhotos } from './photos';
 import { fetchRoofs } from './roofs3d';
 import { fetchSwissHeights } from './swiss';
 import { expandBbox, gridSize, ringBlocks } from '../lib/geo';
@@ -51,6 +52,16 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const landcoverLoading = fetchLandcover(area, bonus.signal).catch(() => null);
     // Measured roofs, where a country publishes them; for the area itself, not the land round it.
     const roofsLoading = opts.scale <= 2 ? fetchRoofs(opts.bbox, bonus.signal).catch(() => null) : Promise.resolve(null);
+    // Photographs of the streets, for the colour of the walls. Read small, in this worker.
+    const decode: DecodeImage = async (bytes) => {
+      const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/jpeg' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return { width: canvas.width, height: canvas.height, rgba: context.getImageData(0, 0, canvas.width, canvas.height).data };
+    };
+    const photosLoading = opts.scale <= 2 && typeof OffscreenCanvas !== 'undefined' ? fetchPhotos(opts.bbox, decode, bonus.signal).catch(() => null) : Promise.resolve(null);
     const heightsLoading = opts.scale <= 2 ? fetchSwissHeights(opts.bbox, bonus.signal).catch(() => null) : Promise.resolve(null);
     const canopyLoading = opts.scale <= 2 ? fetchLandcover(area, bonus.signal, '', 'canopy').catch(() => null) : Promise.resolve(null);
     const [elevation, tiles] = await Promise.all([
@@ -79,19 +90,20 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         ? fetchOverture(opts.bbox, undefined, bonus.signal, 'places').catch(() => null)
         : Promise.resolve(null);
     const soon = new Promise<null>((resolve) => setTimeout(resolve, 6_000, null));
-    const [overture, landcover, canopy, roofs, heights, places] = await Promise.all([
+    const [overture, landcover, canopy, roofs, heights, photos, places] = await Promise.all([
       Promise.race([overtureLoading, soon]),
       Promise.race([landcoverLoading, soon]),
       Promise.race([canopyLoading, soon]),
       Promise.race([roofsLoading, new Promise<null>((resolve) => setTimeout(resolve, 12_000, null))]),
       Promise.race([heightsLoading, new Promise<null>((resolve) => setTimeout(resolve, 12_000, null))]),
+      Promise.race([photosLoading, new Promise<null>((resolve) => setTimeout(resolve, 12_000, null))]),
       Promise.race([placesLoading, new Promise<null>((resolve) => setTimeout(resolve, 9_000, null))]),
     ]);
     bonus.abort();
     // A world without any map data is still worth having; the result says so.
     const result = generateWorld(
       { ...opts, ring },
-      { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, places },
+      { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, photos, places },
       (stage, fraction) => {
         post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
       },

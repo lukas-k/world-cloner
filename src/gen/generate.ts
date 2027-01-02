@@ -3,6 +3,7 @@
 import { encode as encodePng } from 'fast-png';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { type Bbox, expandBbox, gridSize, type Scale } from '../lib/geo';
+import { facadeColours, type StreetPhoto } from './photos';
 import { rasterRoofs, type RoofModel } from './roofs3d';
 import { applyMeasuredHeights, type MeasuredHeight } from './swiss';
 import { findLandmarks, type Guide, GUIDE_PACK, type GuideInfo, guideMaps, guidePack, lookAngle, placeGuide } from './guide';
@@ -56,6 +57,8 @@ export interface GenerateInputs {
   /** Overture's places tiles: shops and the like, used where the map has none nearby. */
   places?: RawTile[] | null;
   /** Tree heights measured from above, in metres: where each tree stands and how tall it is. */
+  /** Street photographs, small, to read the colours of walls from. */
+  photos?: StreetPhoto[] | null;
   /** Building heights measured from the air, where the country publishes them without the shapes. */
   heights?: MeasuredHeight[] | null;
   /** Roofs measured from the air, where the country publishes them. */
@@ -80,6 +83,8 @@ export interface WorldStats {
   signs: number;
   cars: number;
   shops: number;
+  /** Buildings whose wall colour was read from street photographs. */
+  coloured: number;
   /** Buildings whose height or roof was measured from the air rather than mapped or guessed. */
   measured: number;
   /** The places the guide sends the player to, by name. */
@@ -172,6 +177,8 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     measured += applyMeasuredHeights(features.buildings, inputs.heights, grid);
     applyMeasuredHeights(known, inputs.heights, grid);
   }
+  // Walls nobody mapped a colour for take the one photographs of the street show.
+  const coloured = inputs.photos && inputs.photos.length > 0 && scale <= 2 ? facadeColours([...features.buildings, ...known], inputs.photos, grid) : 0;
   paintSurface(m, features, known.length > 0 ? [...features.buildings, ...known] : features.buildings);
   if (inputs.landcover) applyLandcover(m, inputs.landcover, grid, latitude);
   if (inputs.canopy && scale <= 2) applyCanopy(m, inputs.canopy, grid);
@@ -209,6 +216,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   if (inputs.landcover) sources.push('ESA WorldCover');
   if (inputs.canopy) sources.push('Meta and WRI tree heights');
   if (inputs.roofs?.length) sources.push('3DBAG by tudelft3d and 3DGI');
+  if (coloured > 0) sources.push('Panoramax photographs');
   if (inputs.heights?.length) sources.push('swisstopo (building heights)');
   sources.push('Mapterhorn, Mapzen terrain');
   const guideInfo: GuideInfo = {
@@ -307,6 +315,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       signs: street.signs,
       cars: street.cars,
       shops: street.shops,
+      coloured,
       measured: measured + m.bStyle.reduce((sum, style) => sum + ((style & MEASURED_FLAG) !== 0 ? 1 : 0), 0),
       places: guide ? guideInfo.landmarks.map((place) => place.name) : [],
       roadKm: features.roadMeters / 1000,
@@ -442,6 +451,7 @@ function readme(opts: GenerateOptions, w: number, h: number): string {
     `processed by the ESA WorldCover consortium, CC BY 4.0.`,
     `Measured roofs in the Netherlands: (c) 3DBAG by tudelft3d and 3DGI, CC BY 4.0 (https://docs.3dbag.nl/en/copyright/), cut into blocks.`,
     `Building heights in Switzerland: (c) swisstopo (Federal Office of Topography).`,
+    `Wall colours of some buildings: read from street photographs by Panoramax contributors (https://panoramax.fr), CC BY-SA 4.0.`,
     `Elevation data: Mapterhorn (https://mapterhorn.com/attribution) where it has laser surveys, else`,
     `Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,
     ``,

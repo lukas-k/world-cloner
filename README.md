@@ -35,6 +35,8 @@ may not read directly.
    In the Netherlands every roof is the measured one (3DBAG: each roof face at
    its own slope and height); in much of Switzerland buildings have their
    measured eaves and ridge heights (swissBUILDINGS3D).
+   Where open street photographs exist (Panoramax), up to 240 small ones are read
+   for what the walls along the street are: brick, pale render, sandstone, white.
    All but the detailed OpenStreetMap data are fetched for a strip of 96 to 256
    blocks round the area as well, so that the world does not end at a cliff.
 2. A web worker turns them into a grid of columns: ground height, surface,
@@ -125,6 +127,8 @@ Each script says at its top how to call it.
   (CC BY 4.0), cut into blocks
 - Building heights in much of Switzerland: © [swisstopo](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices),
   swissBUILDINGS3D 3.0
+- Wall colours of some buildings: read from street photographs by [Panoramax](https://panoramax.fr)
+  contributors (CC BY-SA 4.0 or Licence Ouverte)
 - Elevation: [Mapterhorn](https://mapterhorn.com/attribution) (open laser surveys of many
   countries) where available, else [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 - Base map and vector tiles: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org)

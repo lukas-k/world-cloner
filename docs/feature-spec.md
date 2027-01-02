@@ -122,6 +122,13 @@ does not work without it.
   the area. In the parts of Switzerland covered by swissBUILDINGS3D 3.0 (Bern, Zurich,
   Lucerne, the Bernese Oberland; not yet Geneva, Valais) buildings take their measured
   height and roof height; the shape of the roof is still the mapped or the usual one.
+- Where nobody mapped what a building's walls are, street photographs (Panoramax) are
+  asked: from small copies of up to 240 of them, the strip of wall above the shop fronts
+  is read for each building two photographs agree on, and sorted into brick, dark brick,
+  ochre, sandstone or white. On a street in Amsterdam about four in five came out right
+  by eye, and only a few dozen buildings of a thousand were seen well enough to say; the
+  rest keep the wall usual for the region. Grey is never read from a photograph: glass,
+  shade and concrete all look it.
 - Roofs follow the mapped shape (gabled, hipped, pyramidal, dome, lean-to and more)
   and height. Where no shape is mapped, houses get a gabled roof with the ridge along
   their length. Walls at an angle to the grid are stepped; that is what blocks do.

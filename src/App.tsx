@@ -154,8 +154,9 @@ export default function App() {
       data. Tree heights: <a href="https://registry.opendata.aws/dataforgood-fb-forests/">Meta and World Resources Institute</a>. Terrain from{' '}
       <a href="https://mapterhorn.com/attribution">Mapterhorn</a> and <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>. Measured
       roofs in the Netherlands: © <a href="https://docs.3dbag.nl/en/copyright/">3DBAG by tudelft3d and 3DGI</a>; building heights in Switzerland: ©{' '}
-      <a href="https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices">swisstopo</a>. Not an official Minecraft product; not approved by or associated with
-      Mojang or Microsoft. <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
+      <a href="https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices">swisstopo</a>. Wall colours of some buildings from street photographs by{' '}
+      <a href="https://panoramax.fr">Panoramax</a> contributors. Not an official Minecraft product; not approved by or associated with Mojang or Microsoft.{' '}
+      <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
     </footer>
   );
 
@@ -186,6 +187,12 @@ export default function App() {
                 )}
                 . You start in the middle of the map{done.result.stats.ring > 0 && <>, with {number(done.result.stats.ring)} blocks of the surrounding land on every side</>}.
               </p>
+              {(done.result.stats.measured > 0 || done.result.stats.coloured > 0) && (
+                <p className="facts">
+                  {done.result.stats.measured > 0 && <>{number(done.result.stats.measured)} buildings have the height or roof measured for them from the air. </>}
+                  {done.result.stats.coloured > 0 && <>{number(done.result.stats.coloured)} have walls as street photographs show them.</>}
+                </p>
+              )}
               {done.result.stats.places.length > 0 && (
                 <p className="facts">
                   A book where you start lists what there is to see: {done.result.stats.places.slice(0, 6).join(', ')}
