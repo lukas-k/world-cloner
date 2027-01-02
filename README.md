@@ -107,7 +107,8 @@ Each script says at its top how to call it.
 
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL)
 - Buildings also from [Overture Maps Foundation](https://overturemaps.org), which
-  includes footprints by Microsoft, Google and Esri Community Maps contributors
+  includes footprints by Microsoft, Google and Esri Community Maps contributors; names
+  of shops, where the map has few, from Overture's places (Meta, Microsoft and others)
 - Land cover: © [ESA WorldCover](https://esa-worldcover.org) project 2021, contains
   modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium (CC BY 4.0)
 - Tree heights: [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/)

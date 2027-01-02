@@ -59,6 +59,8 @@ export interface AreaFeature {
   rings: Float32Array[];
   /** A car park: bays are painted on it. */
   parking?: boolean;
+  /** What is played on a pitch (soccer, tennis, basketball), or 'playground', or 'graves' for a cemetery. */
+  sport?: string;
 }
 
 export interface LineFeature {
@@ -117,6 +119,10 @@ export interface BuildingFeature {
   roofShape?: number;
   /** Height of the roof alone, in metres; 0 or undefined when unknown. */
   roofHeightM?: number;
+  /** The name on the building, its house number, and what it is used as (a shop, a school), where mapped. */
+  name?: string;
+  houseNumber?: string;
+  use?: string;
   /** The ridge runs across the short side instead of along the long one. */
   roofAcross?: boolean;
   /** Compass bearing the roof faces (the way a skillion roof drains). */
@@ -147,6 +153,82 @@ export interface BarrierFeature {
   pts: Float32Array;
 }
 
+export type PropKind =
+  | 'hydrant'
+  | 'bin'
+  | 'bollard'
+  | 'post_box'
+  | 'bike_rack'
+  | 'fountain'
+  | 'flagpole'
+  | 'bus_stop'
+  | 'signal'
+  | 'pole'
+  | 'pylon'
+  | 'station'
+  | 'memorial'
+  | 'picnic'
+  | 'board'
+  | 'swing'
+  | 'slide';
+
+export interface PropFeature {
+  kind: PropKind;
+  x: number;
+  z: number;
+  name?: string;
+}
+
+export interface PoiFeature {
+  x: number;
+  z: number;
+  /** What it is, in the map's own word: bakery, restaurant, bank. */
+  use: string;
+  name?: string;
+}
+
+const PROP_OF: [string, string, PropKind][] = [
+  ['emergency', 'fire_hydrant', 'hydrant'],
+  ['amenity', 'waste_basket', 'bin'],
+  ['barrier', 'bollard', 'bollard'],
+  ['amenity', 'post_box', 'post_box'],
+  ['amenity', 'bicycle_parking', 'bike_rack'],
+  ['amenity', 'fountain', 'fountain'],
+  ['man_made', 'flagpole', 'flagpole'],
+  ['highway', 'bus_stop', 'bus_stop'],
+  ['highway', 'traffic_signals', 'signal'],
+  ['power', 'pole', 'pole'],
+  ['power', 'tower', 'pylon'],
+  ['railway', 'station', 'station'],
+  ['railway', 'halt', 'station'],
+  ['railway', 'tram_stop', 'bus_stop'],
+  ['historic', 'memorial', 'memorial'],
+  ['historic', 'monument', 'memorial'],
+  ['leisure', 'picnic_table', 'picnic'],
+  ['tourism', 'information', 'board'],
+  ['playground', 'swing', 'swing'],
+  ['playground', 'slide', 'slide'],
+];
+/** Amenities that are a place with a front to the street, like a shop. */
+const FRONTED = new Set([
+  'restaurant',
+  'cafe',
+  'bar',
+  'pub',
+  'fast_food',
+  'bank',
+  'pharmacy',
+  'post_office',
+  'ice_cream',
+  'biergarten',
+  'cinema',
+  'theatre',
+  'library',
+  'fuel',
+  'doctors',
+  'dentist',
+]);
+
 export interface Features {
   areas: AreaFeature[];
   lines: LineFeature[];
@@ -164,6 +246,16 @@ export interface Features {
   lamps?: { x: number; z: number }[];
   /** Mapped doors of buildings. */
   entrances?: { x: number; z: number }[];
+  /** Things that stand in the street or the park, one to a spot. */
+  props?: PropFeature[];
+  /** Shops, restaurants and other places with a name and a front. */
+  pois?: PoiFeature[];
+  /** House numbers that are mapped on their own rather than on a building. */
+  addresses?: { x: number; z: number; number: string }[];
+  /** Overhead power lines, support to support. */
+  wires?: { pts: Float32Array; high: boolean }[];
+  /** Railway platforms, as outlines or as lines along the edge. */
+  platforms?: { rings: Float32Array[]; closed: boolean; name?: string }[];
   /** `facing` is the compass bearing people on the bench look, when mapped. */
   benches?: { x: number; z: number; facing?: number }[];
   coast: Float32Array[];
@@ -381,6 +473,7 @@ function classifyArea(tags: Record<string, string>, id: number, scale: number): 
     if (leisure === 'playground') return { cls: S.SAND, variant: v, prio: 25 };
     if (leisure === 'swimming_pool') return { cls: S.WATER, variant: 0, prio: 40 };
   }
+  if (tags.amenity === 'grave_yard') return { cls: S.GRASS, variant: v, prio: 10 };
   if (tags.waterway === 'riverbank' || tags.waterway === 'dock') return { cls: S.WATER, variant: WATER_FLOWING, prio: 40 };
   if (tags.amenity === 'parking' && tags.parking !== 'underground' && tags.parking !== 'multi-storey') return { cls: S.ROAD, variant: 0, prio: 30 };
   if (tags.aeroway === 'apron') return { cls: S.ROAD, variant: 0, prio: 30 };
@@ -424,6 +517,9 @@ function buildingShape(tags: Record<string, string>): Omit<BuildingFeature, 'id'
     roofDirection: Number.isFinite(bearing) ? bearing : undefined,
     wall: wallBlock(tags['building:colour'] ?? tags['building:facade:colour'], tags['building:material'] ?? tags['building:facade:material'] ?? tags['building:cladding']),
     roof: roofBlock(tags['roof:colour'], tags['roof:material']),
+    name: tags.name,
+    houseNumber: tags['addr:housenumber'],
+    use: tags.shop ?? (FRONTED.has(tags.amenity ?? '') ? tags.amenity : undefined) ?? (tags.tourism === 'hotel' ? 'hotel' : undefined),
   };
 }
 
@@ -488,6 +584,11 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
     lamps: [],
     benches: [],
     entrances: [],
+    props: [],
+    pois: [],
+    addresses: [],
+    wires: [],
+    platforms: [],
     coast: [],
     roadMeters: 0,
   };
@@ -502,6 +603,8 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
       if (el.lon === undefined || el.lat === undefined) continue;
       const x = (el.lon - bbox.west) * kx;
       const z = (bbox.north - el.lat) * kz;
+      const prop = PROP_OF.find(([key, value]) => tags[key] === value);
+      if (prop) f.props!.push({ kind: prop[2], x, z, name: tags.name });
       if (tags.natural === 'tree') {
         const kind = treeOfGenus(tags.genus, tags.species);
         f.trees.push({ x, z, leaf: leafOf(tags), kind: kind < 0 ? undefined : kind, heightM: parseLength(tags.height) || undefined });
@@ -511,6 +614,10 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
         const kind = tags.crossing ?? '';
         const paint = tags['crossing:markings'] ?? '';
         if ((paint !== '' && paint !== 'no') || kind === 'zebra' || kind === 'marked' || kind === 'uncontrolled' || kind === 'traffic_signals') f.crossings!.push({ x, z });
+      } else if (tags.shop || FRONTED.has(tags.amenity ?? '')) {
+        f.pois!.push({ x, z, use: tags.shop ?? tags.amenity, name: tags.name });
+      } else if (tags['addr:housenumber'] && !tags.entrance) {
+        f.addresses!.push({ x, z, number: tags['addr:housenumber'] });
       } else if (tags.entrance && tags.entrance !== 'no' && tags.entrance !== 'emergency' && tags.entrance !== 'exit') {
         f.entrances!.push({ x, z });
       } else if (tags.amenity === 'bench') {
@@ -612,6 +719,14 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
         f.waterLines.push({ cls: S.WATER, width: widthBlocks(meters), pts, bridge: false, variant: WATER_FLOWING });
         continue;
       }
+      if (tags.power === 'line' || tags.power === 'minor_line') {
+        f.wires!.push({ pts, high: tags.power === 'line' });
+        continue;
+      }
+      if ((tags.railway === 'platform' || tags.public_transport === 'platform') && !tags.building && !isSkipped(tags)) {
+        f.platforms!.push({ rings: [pts], closed, name: tags.name ?? tags.ref });
+        continue;
+      }
       const barrier = tags.barrier;
       if (barrier && !tags.building && !isSkipped(tags)) {
         const material = tags.material ?? tags['wall:material'] ?? '';
@@ -654,7 +769,17 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
       continue;
     }
     const c = classifyArea(tags, el.id, scale);
-    if (c) f.areas.push({ ...c, rings, size: ringSize(rings), parking: tags.amenity === 'parking' || undefined });
+    if (c) {
+      const sport =
+        tags.leisure === 'pitch'
+          ? (tags.sport ?? 'pitch')
+          : tags.leisure === 'playground'
+            ? 'playground'
+            : tags.landuse === 'cemetery' || tags.amenity === 'grave_yard'
+              ? 'graves'
+              : undefined;
+      f.areas.push({ ...c, rings, size: ringSize(rings), parking: tags.amenity === 'parking' || undefined, sport });
+    }
   }
 
   // Low priority first, big before small, so detail ends up on top.

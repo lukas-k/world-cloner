@@ -162,6 +162,58 @@ export class NbtWriter {
 }
 
 // ---------------------------------------------------------------------------
+// Data for entities and block entities, which are too varied to spell out
+// call by call: written as plain objects, with numbers wrapped to say which
+// kind of number they are.
+
+export class Num {
+  constructor(
+    readonly tag: number,
+    readonly value: number,
+  ) {}
+}
+export const byte = (v: number | boolean) => new Num(TAG.Byte, v === true ? 1 : v === false ? 0 : v);
+export const short = (v: number) => new Num(TAG.Short, v);
+export const int = (v: number) => new Num(TAG.Int, v);
+export const float = (v: number) => new Num(TAG.Float, v);
+export const double = (v: number) => new Num(TAG.Double, v);
+export class Ints {
+  constructor(readonly values: number[]) {}
+}
+export const ints = (...values: number[]) => new Ints(values);
+/** A string, a wrapped number, an array of ints, a list (all of one kind) or a compound. */
+export type Nbt = string | Num | Ints | Nbt[] | { [key: string]: Nbt | undefined };
+
+function tagOf(value: Nbt): number {
+  if (typeof value === 'string') return TAG.String;
+  if (value instanceof Num) return value.tag;
+  if (value instanceof Ints) return TAG.IntArray;
+  return Array.isArray(value) ? TAG.List : TAG.Compound;
+}
+
+export function writeNbt(w: NbtWriter, name: string | null, value: Nbt) {
+  if (typeof value === 'string') w.string(name, value);
+  else if (value instanceof Num) {
+    if (value.tag === TAG.Byte) w.byte(name, value.value);
+    else if (value.tag === TAG.Short) w.short(name, value.value);
+    else if (value.tag === TAG.Int) w.int(name, value.value);
+    else if (value.tag === TAG.Float) w.float(name, value.value);
+    else w.double(name, value.value);
+  } else if (value instanceof Ints) w.intArray(name, value.values);
+  else if (Array.isArray(value)) {
+    w.beginList(name, value.length ? tagOf(value[0]) : TAG.End, value.length);
+    for (const item of value) writeNbt(w, null, item);
+  } else {
+    w.beginCompound(name);
+    for (const key in value) {
+      const item = value[key];
+      if (item !== undefined) writeNbt(w, key, item);
+    }
+    w.endCompound();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Reader: used by tests and tooling to check what we wrote.
 
 export type NbtValue = number | bigint | string | Uint8Array | Int32Array | BigInt64Array | NbtValue[] | { [key: string]: NbtValue };

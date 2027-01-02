@@ -3,7 +3,7 @@ import { zlibSync } from 'fflate';
 import { BIOMES } from './biome';
 import * as B from './blocks';
 import { writeBuildingColumn } from './buildings';
-import { CHUNK_VOLUME, writeChunkNbt } from './chunk';
+import { CHUNK_VOLUME, writeChunkNbt, writeEntityChunkNbt } from './chunk';
 import { fillBlock, topBlock } from './materials';
 import { NO_WATER, type WorldModel } from './model';
 import { NbtWriter } from './nbt';
@@ -12,6 +12,8 @@ import { stampTree } from './trees';
 
 export interface Assembled {
   regions: { name: string; data: Uint8Array }[];
+  /** Region files of the `entities` folder. */
+  entityRegions: { name: string; data: Uint8Array }[];
   /** Highest non-air block per column, as seen from above. */
   topY: Int16Array;
   topId: Uint16Array;
@@ -23,6 +25,7 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
   const blocks = new Uint16Array(CHUNK_VOLUME);
   const nbt = new NbtWriter(1 << 18);
   const regions = new Map<string, RegionWriter>();
+  const entityRegions = new Map<string, RegionWriter>();
   const topY = new Int16Array(m.n);
   const topId = new Uint16Array(m.n);
   const total = m.chunksX * m.chunksZ;
@@ -126,7 +129,14 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
           biomeCells[bz * 4 + bx] = m.biome[z * w + x];
         }
       }
-      const compressed = zlibSync(writeChunkNbt(nbt, wcx, wcz, blocks, { names: BIOMES, cells: biomeCells }), { level: 4 });
+      const compressed = zlibSync(writeChunkNbt(nbt, wcx, wcz, blocks, { names: BIOMES, cells: biomeCells }, m.blockEntities.get(key)), { level: 4 });
+      const living = m.entities.get(key);
+      if (living) {
+        const erkey = `${wcx >> 5},${wcz >> 5}`;
+        let eregion = entityRegions.get(erkey);
+        if (!eregion) entityRegions.set(erkey, (eregion = new RegionWriter(wcx >> 5, wcz >> 5)));
+        eregion.setChunk(wcx, wcz, zlibSync(writeEntityChunkNbt(nbt, wcx, wcz, living), { level: 4 }));
+      }
       const rx = wcx >> 5;
       const rz = wcz >> 5;
       const rkey = `${rx},${rz}`;
@@ -142,6 +152,7 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
   const stamp = Math.floor(Date.now() / 1000);
   return {
     regions: [...regions.values()].map((r) => ({ name: r.fileName, data: r.build(stamp) })),
+    entityRegions: [...entityRegions.values()].map((r) => ({ name: r.fileName, data: r.build(stamp) })),
     topY,
     topId,
     chunkCount: total,

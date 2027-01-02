@@ -55,6 +55,23 @@ RENAMED = {}
 passed = failed = 0
 for c in checks:
     ok = False
+    if "entity" in c:
+        # An entity may have moved a little since the world was written (animals walk), or been renamed by a newer game.
+        kind = c["entity"]
+        mark = len(lines)
+        send(f"execute positioned {c['x']} {c['y']} {c['z']} if entity @e[type={kind},distance=..24]")
+        time.sleep(0.25)
+        ok = any("Test passed" in l for l in lines[mark:])
+        if not ok and kind == "minecraft:boat":
+            mark = len(lines)
+            send(f"execute positioned {c['x']} {c['y']} {c['z']} if entity @e[type=minecraft:oak_boat,distance=..24]")
+            time.sleep(0.25)
+            ok = any("Test passed" in l for l in lines[mark:])
+        passed += ok
+        failed += not ok
+        if not ok:
+            print(f"  no {c['entity']} near {c['x']} {c['y']} {c['z']}")
+        continue
     for name in [c["block"]] + ([RENAMED[c["block"]]] if c["block"] in RENAMED else []):
         mark = len(lines)
         send(f"execute if block {c['x']} {c['y']} {c['z']} {name}")

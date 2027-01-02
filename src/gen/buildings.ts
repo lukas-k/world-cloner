@@ -371,6 +371,9 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[], know
       m.bPlinth.push(0);
       m.bFoot.push(0);
       m.bKind.push('generic');
+      m.bUse.push('');
+      m.bName.push('');
+      m.bNumber.push('');
       m.bGroup.push(first + k);
       return;
     }
@@ -561,6 +564,9 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   const foot = style === STYLE.HOUSE && taggedWall === undefined ? feet[(seed >>> 16) % feet.length] : 0;
   m.bFoot.push(foot === wall ? 0 : foot);
   m.bKind.push(kind);
+  m.bUse.push(f?.use ?? '');
+  m.bName.push(f?.name ?? '');
+  m.bNumber.push(f?.houseNumber ?? '');
 
   // Level the plot.
   for (let z = z0; z <= z1; z++) {
@@ -1243,7 +1249,7 @@ export function placeDoors(m: WorldModel, entrances: { x: number; z: number }[] 
     const x = i % w;
     const z = (i / w) | 0;
     const base = m.bBase[b];
-    m.doors.add(i);
+    m.doors.set(i, facing);
     // Large buildings have double doors: a second leaf in the wall cell beside the first.
     const grand = ['religious', 'civic', 'station', 'monument', 'commercial'].includes(m.bKind[b]) || m.bTop[b] - base >= 12;
     let pair = -1;
@@ -1267,7 +1273,7 @@ export function placeDoors(m: WorldModel, entrances: { x: number; z: number }[] 
     m.setVoxel(x, base + 1, z, (single || pairSide < 0 ? kind.lower : kind.lowerRight)[facing]);
     m.setVoxel(x, base + 2, z, (single || pairSide < 0 ? kind.upper : kind.upperRight)[facing]);
     if (pair >= 0) {
-      m.doors.add(pair);
+      m.doors.set(pair, facing);
       m.setVoxel(pair % w, base + 1, (pair / w) | 0, (pairSide < 0 ? kind.lowerRight : kind.lower)[facing]);
       m.setVoxel(pair % w, base + 2, (pair / w) | 0, (pairSide < 0 ? kind.upperRight : kind.upper)[facing]);
     }

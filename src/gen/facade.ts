@@ -6,7 +6,7 @@
 import * as B from './blocks';
 import { PITCHED_FLAG, ROOF_SHAPE, roofAt, STYLE } from './buildings';
 import { hasCornice, trait } from './look';
-import { NO_WINDOW, WALL, type WorldModel } from './model';
+import { NO_WINDOW, SHOP_FRONT, WALL, type WorldModel } from './model';
 import { hash2 } from './raster';
 
 /** north, east, south, west: the step to the cell on that side, and the index of that side in block lists. */
@@ -120,7 +120,8 @@ export function decorateFacades(m: WorldModel) {
       if (style === STYLE.HOUSE && u % 3 === 0 && !m.doors.has(i) && roll(b, 1) < trait(look, 'shutters')) {
         // Shutters stand open on the pier between each pair of windows.
         const wood = B.SHUTTERS[hash2(m.bGroup[b], 2, 92) % B.SHUTTERS.length];
-        for (let k = 2; k < storeys; k += 3) m.setVoxel(ox, base + k, oz, wood[side]);
+        // Not across the glass of a shop front.
+        for (let k = (m.wallJoin[i] & SHOP_FRONT) !== 0 ? 5 : 2; k < storeys; k += 3) m.setVoxel(ox, base + k, oz, wood[side]);
       }
       const flats = (style === STYLE.OFFICE && kind === 'apartments') || (style === STYLE.HOUSE && storeys >= 9);
       if (flats && roll(b, 3) < trait(look, 'balconies')) {

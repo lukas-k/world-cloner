@@ -13,8 +13,10 @@ import { type OsmElement, parseOsm, S } from './features';
 import type { GeoGrid, Landcover } from './landcover';
 import { buildLevelDat } from './level';
 import { lookAt } from './look';
-import { parseOverture } from './overture';
+import type { Num } from './nbt';
+import { parseOverture, parsePlaces } from './overture';
 import { NO_WATER, WorldModel } from './model';
+import { furnishStreets } from './street';
 import { buildBridges, layRails, levelPiers, placeStreetFurniture, raiseBarriers } from './structures';
 import { applyCanopy, applyHeights, applyLandcover, despike, fillDefaultSurface, fitVertical, levelRoads, paintSurface, shapeWater, smooth } from './terrain';
 import { parseTiles, type RawTile } from './tiles';
@@ -40,6 +42,8 @@ export interface GenerateInputs {
   overture?: RawTile[] | null;
   /** Land cover from satellite images: trees, sealed ground, fields where the map says nothing. */
   landcover?: Landcover | null;
+  /** Overture's places tiles: shops and the like, used where the map has none nearby. */
+  places?: RawTile[] | null;
   /** Tree heights measured from above, in metres: where each tree stands and how tall it is. */
   canopy?: GeoGrid | null;
 }
@@ -53,6 +57,10 @@ export interface WorldStats {
   chunks: number;
   buildings: number;
   trees: number;
+  /** Street names, house numbers and shop names that can be read in the world. */
+  signs: number;
+  cars: number;
+  shops: number;
   roadKm: number;
   minElevation: number;
   maxElevation: number;
@@ -70,7 +78,7 @@ export interface GenerateResult {
   preview: { width: number; height: number; rgba: Uint8ClampedArray };
   stats: WorldStats;
   /** A few known blocks in world coordinates, for checking the world in the real game. */
-  probes: { x: number; y: number; z: number; block: string }[];
+  probes: { x: number; y: number; z: number; block?: string; entity?: string }[];
 }
 
 export type ProgressFn = (stage: string, fraction: number) => void;
@@ -131,12 +139,13 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   const buildings = scale <= 2 ? placeBuildings(m, features.buildings, known) : 0;
   buildBridges(m, features.bridges, features.bridgeAreas);
   placeDoors(m, features.entrances);
-  decorateFacades(m);
 
   progress('Planting trees', 0.16);
   scatterDecor(m);
   raiseBarriers(m, features.barriers);
   placeStreetFurniture(m, features.lines, features.lamps ?? [], features.benches ?? []);
+  const street = furnishStreets(m, features, inputs.places ? parsePlaces(inputs.places, grid) : []);
+  decorateFacades(m);
   layRails(m, features.lines);
   const trees = plantTrees(m, features, latitude);
 
@@ -158,6 +167,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     'icon.png': renderIcon(preview),
     'README.txt': strToU8(readme(opts, w, h)),
     region: Object.fromEntries(assembled.regions.map((r) => [r.name, r.data])),
+    ...(assembled.entityRegions.length > 0 ? { entities: Object.fromEntries(assembled.entityRegions.map((r) => [r.name, r.data])) } : {}),
   };
   // Chunks are already compressed, but region files pad each one to 4 KiB;
   // a fast deflate pass squeezes that padding back out of the download.
@@ -189,6 +199,17 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     const block = BLOCKS[assembled.topId[i]];
     probes.push({ x: m.originX + (i % w), y: assembled.topY[i], z: m.originZ + ((i / w) | 0), block: `${block.name}[${key}=${block.props?.[key]}]` });
   }
+  // One entity of each kind, to check that the game takes them.
+  const kinds = new Set<string>();
+  for (const list of m.entities.values()) {
+    for (const e of list) {
+      const id = e.id as string;
+      if (kinds.has(id)) continue;
+      kinds.add(id);
+      const [x, y, z] = (e.Pos as Num[]).map((v) => v.value);
+      probes.push({ x: Math.floor(x), y: Math.floor(y), z: Math.floor(z), entity: id });
+    }
+  }
   progress('Done', 1);
 
   return {
@@ -202,6 +223,9 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       chunks: assembled.chunkCount,
       buildings,
       trees,
+      signs: street.signs,
+      cars: street.cars,
+      shops: street.shops,
       roadKm: features.roadMeters / 1000,
       minElevation: fit.minElevation,
       maxElevation: fit.maxElevation,

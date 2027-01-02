@@ -1,4 +1,4 @@
-import { NbtWriter, TAG } from './nbt';
+import { int, ints, type Nbt, NbtWriter, TAG, writeNbt } from './nbt';
 import { AIR, BLOCKS, BLOCK_COUNT, MIN_SECTION, SECTION_COUNT, WORLD_HEIGHT } from './blocks';
 
 /**
@@ -25,7 +25,14 @@ const packed = new Uint32Array(2 * 1024); // worst case: 4096 entries at 12 bits
  * Serialise one chunk to uncompressed NBT. `blocks` holds block ids for the
  * whole chunk column. Light is left for the game to compute (isLightOn = 0).
  */
-export function writeChunkNbt(w: NbtWriter, cx: number, cz: number, blocks: Uint16Array, biomes?: { names: readonly string[]; cells: Uint8Array }): Uint8Array {
+export function writeChunkNbt(
+  w: NbtWriter,
+  cx: number,
+  cz: number,
+  blocks: Uint16Array,
+  biomes?: { names: readonly string[]; cells: Uint8Array },
+  blockEntities: { [key: string]: Nbt }[] = [],
+): Uint8Array {
   // Biomes come in cells of 4 x 4 x 4; a column has one biome from top to bottom, so every section carries the same sixteen.
   let biomePalette: number[] = [0];
   let biomeData: Uint32Array | null = null;
@@ -125,7 +132,8 @@ export function writeChunkNbt(w: NbtWriter, cx: number, cz: number, blocks: Uint
     for (let p = 0; p < count; p++) paletteSlot[paletteIds[p]] = -1;
   }
 
-  w.beginList('block_entities', TAG.Compound, 0);
+  w.beginList('block_entities', TAG.Compound, blockEntities.length);
+  for (const entity of blockEntities) writeNbt(w, null, entity);
   w.beginCompound('Heightmaps');
   w.endCompound();
   w.beginCompound('structures');
@@ -139,6 +147,13 @@ export function writeChunkNbt(w: NbtWriter, cx: number, cz: number, blocks: Uint
   w.beginList('PostProcessing', TAG.List, SECTION_COUNT);
   for (let s = 0; s < SECTION_COUNT; s++) w.beginList(null, TAG.Short, 0);
   w.endCompound();
+  return w.bytes();
+}
+
+/** The entities of one chunk, as the game keeps them in its `entities` folder. */
+export function writeEntityChunkNbt(w: NbtWriter, cx: number, cz: number, entities: { [key: string]: Nbt }[]): Uint8Array {
+  w.reset();
+  writeNbt(w, '', { DataVersion: int(DATA_VERSION), Position: ints(cx, cz), Entities: entities });
   return w.bytes();
 }
 

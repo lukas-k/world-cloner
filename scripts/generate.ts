@@ -10,7 +10,7 @@ import { fetchElevationBest } from '../src/gen/elevation';
 import { generateWorld } from '../src/gen/generate';
 import { type Landcover, packLandcover, readLandcover, unpackLandcover } from '../src/gen/landcover';
 import { fetchOsm } from '../src/gen/osm';
-import { fetchOverture } from '../src/gen/overture';
+import { fetchOverture, wantsPlaces } from '../src/gen/overture';
 import type { OsmElement } from '../src/gen/features';
 import { fetchTiles, type RawTile } from '../src/gen/tiles';
 import { gridSize, type Scale } from '../src/lib/geo';
@@ -96,12 +96,23 @@ const [elevation, osmLoaded, tilesLoaded, overture, landcover, canopy] = await P
       }),
 ]);
 const osm = osmLoaded;
+let shops = 0;
+for (const el of osm ?? []) {
+  if (el.tags?.shop || el.tags?.amenity === 'restaurant' || el.tags?.amenity === 'cafe') shops++;
+}
+const places =
+  scale === 1 && process.env.OVERTURE !== '0' && wantsPlaces(shops, (w * h * scale * scale) / 1e6)
+    ? await cached<RawTile[]>('places.json', () => fetchOverture(bbox, undefined, undefined, 'places'), ...tilePack).catch((err) => {
+        console.warn(`Overture places failed: ${err.message}`);
+        return null;
+      })
+    : null;
 const tiles = osm ? null : tilesLoaded;
 console.log(`elevation: ${elevation.fine ? 'laser surveys (Mapterhorn)' : 'world-wide tiles'}`);
 lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.length} map tiles` : 'no map data'}${overture ? `, ${overture.length} Overture tiles` : ''})`);
 
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
-const result = generateWorld({ bbox, scale, name, gameMode }, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy });
+const result = generateWorld({ bbox, scale, name, gameMode }, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, places });
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
 

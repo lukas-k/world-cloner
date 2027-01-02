@@ -1,5 +1,6 @@
 import { MAX_Y, MIN_Y } from './blocks';
 import { DEFAULT_LOOK, type Look } from './look';
+import { double, float, ints, type Nbt, Num } from './nbt';
 
 export const NO_WATER = -32768;
 export const NO_WINDOW = 32767;
@@ -63,8 +64,13 @@ export class WorldModel {
    * to the north, east, south, west, which glass panes join; bit 32 for a shop front.
    */
   wallJoin: Uint8Array;
-  /** Cells that have a door in them. */
-  doors = new Set<number>();
+  /** Cells that have a door in them, and which way the door faces (0 north, 1 east, 2 south, 3 west: towards the room). */
+  doors = new Map<number, number>();
+  /** Entities per chunk: signs in the air, cars, people, animals. Positions are in world coordinates. */
+  entities = new Map<number, { [key: string]: Nbt }[]>();
+  /** Blocks that keep data of their own (chests, beds, signs), per chunk, in world coordinates. */
+  blockEntities = new Map<number, { [key: string]: Nbt }[]>();
+  private serial = 0;
   /** Cells of building parts that hang in the air: cell -> y of their lowest block. */
   bldFloor = new Map<number, number>();
 
@@ -79,6 +85,10 @@ export class WorldModel {
   bFoot: number[] = [];
   /** What kind of building each entry is. */
   bKind: string[] = [];
+  /** What each building is used as where mapped (bakery, school), its name and its house number; '' for unknown. */
+  bUse: string[] = [];
+  bName: string[] = [];
+  bNumber: string[] = [];
   /** The building each entry belongs to: parts of one building share a number. */
   bGroup: number[] = [];
   /** Block of the ground floor where it differs from the walls above, else 0. */
@@ -126,6 +136,35 @@ export class WorldModel {
     let list = this.voxels.get(key);
     if (!list) this.voxels.set(key, (list = []));
     list.push(id | ((x & 15) << 12) | ((z & 15) << 16) | ((y - MIN_Y) << 20));
+  }
+
+  /**
+   * Put an entity into the world at grid position (x, z), world height y.
+   * `yaw` is the way it faces, in degrees from south through west.
+   */
+  addEntity(id: string, x: number, y: number, z: number, data: { [key: string]: Nbt } = {}, yaw = 0, pitch = 0) {
+    if (x < 0 || z < 0 || x >= this.w || z >= this.h) return;
+    const key = (Math.floor(z) >> 4) * this.chunksX + (Math.floor(x) >> 4);
+    let list = this.entities.get(key);
+    if (!list) this.entities.set(key, (list = []));
+    // Every entity needs a number of its own; these only have to differ.
+    const n = ++this.serial;
+    list.push({
+      id,
+      Pos: [double(this.originX + x), double(y), double(this.originZ + z)],
+      Rotation: [float(yaw), float(pitch)],
+      UUID: ints(0x57434c4e, n, (n * 2654435761) | 0, n ^ 0x5bd1e995),
+      ...data,
+    });
+  }
+
+  /** Give the block at grid cell (x, z), world height y, its data. */
+  addBlockEntity(id: string, x: number, y: number, z: number, data: { [key: string]: Nbt } = {}) {
+    if (x < 0 || z < 0 || x >= this.w || z >= this.h) return;
+    const key = (z >> 4) * this.chunksX + (x >> 4);
+    let list = this.blockEntities.get(key);
+    if (!list) this.blockEntities.set(key, (list = []));
+    list.push({ id, x: new Num(3, this.originX + x), y: new Num(3, y), z: new Num(3, this.originZ + z), keepPacked: new Num(1, 0), ...data });
   }
 
   addTree(tree: Tree, radius: number) {

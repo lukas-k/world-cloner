@@ -5,7 +5,7 @@ import { fetchElevationBest } from './elevation';
 import { generateWorld, type GenerateOptions, type GenerateResult } from './generate';
 import { fetchLandcover } from './landcover';
 import { fetchOsm } from './osm';
-import { fetchOverture } from './overture';
+import { fetchOverture, wantsPlaces } from './overture';
 import { fetchTiles } from './tiles';
 
 export type WorkerRequest = { type: 'build'; opts: GenerateOptions; skipServers?: string[] };
@@ -61,11 +61,25 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const patience = new Promise<null>((resolve) => setTimeout(resolve, tiles ? Math.max(0, started + DETAIL_PATIENCE_MS - Date.now()) : 240_000, null));
     const osm = await Promise.race([osmLoading, patience]);
     giveUp.abort();
+    // Where the map has hardly any shops for its many buildings, Overture's places fill in. They are a large download, so only then.
+    let shops = 0;
+    for (const el of osm ?? []) {
+      if (el.tags?.shop || el.tags?.amenity === 'restaurant' || el.tags?.amenity === 'cafe') shops++;
+    }
+    const placesLoading =
+      opts.scale === 1 && wantsPlaces(shops, (w * h * opts.scale * opts.scale) / 1e6)
+        ? fetchOverture(opts.bbox, undefined, bonus.signal, 'places').catch(() => null)
+        : Promise.resolve(null);
     const soon = new Promise<null>((resolve) => setTimeout(resolve, 6_000, null));
-    const [overture, landcover, canopy] = await Promise.all([Promise.race([overtureLoading, soon]), Promise.race([landcoverLoading, soon]), Promise.race([canopyLoading, soon])]);
+    const [overture, landcover, canopy, places] = await Promise.all([
+      Promise.race([overtureLoading, soon]),
+      Promise.race([landcoverLoading, soon]),
+      Promise.race([canopyLoading, soon]),
+      Promise.race([placesLoading, new Promise<null>((resolve) => setTimeout(resolve, 9_000, null))]),
+    ]);
     bonus.abort();
     // A world without any map data is still worth having; the result says so.
-    const result = generateWorld(opts, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy }, (stage, fraction) => {
+    const result = generateWorld(opts, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, places }, (stage, fraction) => {
       post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
     });
     post({ type: 'done', result }, [result.zip.buffer as ArrayBuffer, result.preview.rgba.buffer as ArrayBuffer]);

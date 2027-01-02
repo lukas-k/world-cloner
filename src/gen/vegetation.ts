@@ -3,12 +3,13 @@ import { type Features, LEAF, S } from './features';
 import { CROP, cropOf, fieldRoll } from './materials';
 import { NO_WATER, type WorldModel } from './model';
 import { hash2 } from './raster';
-import { isBarrier } from './structures';
 import { treeLine } from './terrain';
 import { pickTree, TREE, treeReach, treeZone } from './trees';
 
 const FLOWERS = [B.DANDELION, B.POPPY, B.OXEYE_DAISY, B.CORNFLOWER];
 const ROOTS = [B.POTATOES, B.CARROTS, B.BEETROOTS];
+/** What grows on the ground of itself and gives way to a tree. */
+const SOFT = new Set([0, B.SHORT_GRASS, B.FERN, ...FLOWERS, B.WHEAT_RIPE, B.WHEAT_YOUNG, ...ROOTS, B.OAK_LEAVES]);
 const TOWN_BLOCKS = [B.BRICKS, B.WHITE_TERRACOTTA, B.RED_TERRACOTTA, B.STONE_BRICKS, B.LIGHT_GRAY_CONCRETE, B.BROWN_TERRACOTTA];
 
 /**
@@ -30,7 +31,8 @@ export function plantTrees(m: WorldModel, f: Features, latitude: number): number
     // The trunk keeps a step away from walls; the crown may reach over a roof.
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (bld[(z + dz) * w + x + dx] !== 0) return;
     const i = z * w + x;
-    if (isBarrier(m.decor[i]) || m.decor[i] === B.STONE_BRICKS) return;
+    // Not in place of anything that was put there on purpose: a fence, a lamp, a letter box.
+    if (!SOFT.has(m.decor[i]) && !B.BLOCKS[m.decor[i]].name.endsWith('_slab')) return;
     m.decor[i] = 0;
     const height = heightM > 0 ? Math.max(3, Math.round(heightM / scale)) : 0;
     m.addTree({ x, z, y: ground[i], kind, seed: hash2(x, z, 23) & 0xffff, height: height || undefined }, treeReach(kind, height || 16));

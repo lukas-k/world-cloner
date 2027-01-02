@@ -291,6 +291,31 @@ export const CHERRY_LEAVES = def('cherry_leaves', 0xf0b4d2, leaf);
 /** Every block that is foliage: trees grow into free space and into each other's leaves, nothing else. */
 export const LEAVES = new Set([OAK_LEAVES, BIRCH_LEAVES, SPRUCE_LEAVES, JUNGLE_LEAVES, ACACIA_LEAVES, DARK_OAK_LEAVES, CHERRY_LEAVES]);
 
+// Street furniture.
+export const BARRIER = def('barrier', 0x000000, { waterlogged: 'false' });
+export const CAULDRON = def('cauldron', 0x4a4a4a);
+export const WATER_CAULDRON = def('water_cauldron', 0x3f76c9, { level: '3' });
+export const COMPOSTER = def('composter', 0x7a5a32, { level: '0' });
+export const CHAIN = def('chain', 0x3a3f4a, { axis: 'y', waterlogged: 'false' });
+export const WHITE_CARPET = def('white_carpet', 0xe9ecec);
+export const MANGROVE_POST = joined('mangrove_fence', 0x75362f, false)[0];
+export const SPRUCE_POST = SPRUCE_FENCE[0];
+export const CHISELED_STONE_BRICKS = def('chiseled_stone_bricks', 0x777777);
+export const OAK_PRESSURE_PLATE = def('oak_pressure_plate', 0xa5864f, { powered: 'false' });
+export const BLACK_CONCRETE_BLOCK = BLACK_CONCRETE;
+/** Awnings: the upper half of a slab in a strong colour, out over the pavement. */
+export const AWNINGS = (
+  [
+    ['mangrove', 0x75362f],
+    ['cherry', 0xe2b3aa],
+    ['bamboo', 0xc2ad50],
+    ['warped', 0x2b6963],
+    ['crimson', 0x653147],
+    ['dark_prismarine', 0x335b4b],
+    ['acacia', 0xa85a32],
+  ] as [string, number][]
+).map(([name, color]) => def(`${name}_slab`, color, { type: 'top', waterlogged: 'false' }));
+
 export const LANTERN = def('lantern', 0xf2c15a, { hanging: 'false', waterlogged: 'false' });
 
 export const BLOCKS: readonly BlockDef[] = defs;

@@ -43,6 +43,8 @@ does not work without it.
 | Regional looks for unmapped houses                           | 4     | 2    | Most houses carry no word on colour or roof. One palette for the whole world made Zermatt's chalets orange brick.                                    |
 | Streets: surfaces, pavements, markings, crossings, lamps     | 4     | 3    | Roads were one dark band. At walking height the street is most of what a player sees.                                                                |
 | Bridges as structures: one deck, parapets, piers, arches     | 4     | 3    | A river bridge was a row of slabs on posts. Mapped arch, truss, suspension and cable-stayed bridges are built as such.                               |
+| Names to read: streets, house numbers, shops, stops          | 5     | 3    | A town without a word in it is a model. Names come from the map only; none is made up.                                                               |
+| Street furniture, parked cars, people and animals            | 4     | 3    | Hydrants, bins, post boxes, bus stops, traffic lights, power lines where mapped. Cars, villagers and cattle are typical, not a record.               |
 | Doors, paired windows, floors inside                         | 3     | 2    | Houses were shells without a way in. A door towards the street and a floor per storey make them places.                                              |
 | Fields with different crops                                  | 3     | 1    | Mapped farmland is one shape for many fields; as one crop, or as bare soil, it looked like nothing on earth.                                         |
 | Laser-survey elevation where it exists (Mapterhorn)          | 4     | 2    | 1 to 2 m instead of 10 to 30 m: road cuttings, banks and dikes are in the data. Much of Europe and North America has it.                             |
@@ -95,6 +97,12 @@ does not work without it.
 - Sealed ground rises in half blocks (slabs), so a sloping street is walked up, not
   jumped up; pavements lie half a block above their road. Grass has no half block, so a
   lawn still steps by whole blocks.
+- Text, cars and wires are display entities (free-standing shapes and text), which is
+  why worlds need 1.21. Cars are solid but cannot be driven. Street names stand where
+  two named streets meet; house numbers are over the door of the house they belong to.
+- Shops get a glass front, a way in and their name. Where the map has fewer than a
+  dozen shops to the square kilometre, names also come from Overture's list of places
+  (business listings), which can be out of date.
 - Pavements are laid where mapped, and otherwise along streets with houses on them.
   Street lamps stand where mapped; where none are mapped in the whole area, one every
   26 m on the pavements. Bridge piers stand at even distances, not where the real ones

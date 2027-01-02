@@ -178,7 +178,8 @@ export default function App() {
                 {done.result.stats.hasMapData && (
                   <>
                     {' '}
-                    with {number(done.result.stats.buildings)} buildings, {done.result.stats.roadKm.toFixed(1)} km of roads and {number(done.result.stats.trees)} trees
+                    with {number(done.result.stats.buildings)} buildings, {done.result.stats.roadKm.toFixed(1)} km of roads, {number(done.result.stats.trees)} trees and{' '}
+                    {number(done.result.stats.signs)} names and numbers to read
                   </>
                 )}
                 . You start in the middle of the map.

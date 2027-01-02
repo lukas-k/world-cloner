@@ -7,7 +7,7 @@ import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { PMTiles } from 'pmtiles';
 import type { Bbox } from '../lib/geo';
-import { type BuildingFeature, type BuildingKind, type Grid, kindOfBuilding, parseLength, ROOF_SHAPES } from './features';
+import { type BuildingFeature, type BuildingKind, type Grid, kindOfBuilding, parseLength, type PoiFeature, ROOF_SHAPES } from './features';
 import { roofBlock, wallBlock } from './palette';
 import type { RawTile } from './tiles';
 
@@ -18,8 +18,8 @@ const CATALOG_URL = 'https://stac.overturemaps.org/catalog.json';
  * is tried in turn.
  */
 const ARCHIVE_URLS = [
-  (release: string) => `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${release}/buildings.pmtiles`,
-  (release: string) => `https://tiles.overturemaps.org/${release}/buildings.pmtiles`,
+  (release: string, theme: string) => `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${release}/${theme}.pmtiles`,
+  (release: string, theme: string) => `https://tiles.overturemaps.org/${release}/${theme}.pmtiles`,
 ];
 /** Used when the list of releases cannot be read. Old releases are taken down after a while, so the list is asked first. */
 const KNOWN_RELEASE = '2026-12-16.0';
@@ -44,14 +44,19 @@ export function latestRelease(signal?: AbortSignal): Promise<string> {
 }
 
 /** The tiles of the buildings archive that cover the area, unpacked. */
-export async function fetchOverture(bbox: Bbox, onProgress: (fraction: number) => void = () => {}, signal?: AbortSignal): Promise<RawTile[]> {
+export async function fetchOverture(
+  bbox: Bbox,
+  onProgress: (fraction: number) => void = () => {},
+  signal?: AbortSignal,
+  theme: 'buildings' | 'places' = 'buildings',
+): Promise<RawTile[]> {
   const version = await latestRelease(signal);
   let archive: PMTiles | null = null;
   let header: Awaited<ReturnType<PMTiles['getHeader']>> | null = null;
   let failure: unknown;
   for (const address of ARCHIVE_URLS) {
     try {
-      const candidate = new PMTiles(address(version));
+      const candidate = new PMTiles(address(version, theme));
       header = await candidate.getHeader();
       archive = candidate;
       break;
@@ -212,4 +217,48 @@ export function parseOverture(tiles: RawTile[], grid: Grid): BuildingFeature[] {
     }
   }
   return buildings;
+}
+
+/**
+ * Whether a map with so few shops on so much ground is likely missing most of
+ * them, so that Overture's places (a large download in a city) are worth
+ * asking for. A dozen to the square kilometre is what a quiet suburb has.
+ */
+export function wantsPlaces(shops: number, squareKm: number): boolean {
+  return shops < 12 * squareKm;
+}
+
+/**
+ * Shops, restaurants and other places with a name, from Overture's places:
+ * business listings of Meta, Microsoft and others. Only those it is fairly
+ * sure of and that are not known to be closed.
+ */
+export function parsePlaces(tiles: RawTile[], grid: Grid): PoiFeature[] {
+  const { bbox, w, h } = grid;
+  const kx = w / (bbox.east - bbox.west);
+  const kz = h / (bbox.north - bbox.south);
+  const found = new Map<string, PoiFeature>();
+  for (const tile of tiles) {
+    const n = 2 ** tile.z;
+    const layer = new VectorTile(new PbfReader(tile.data)).layers.place;
+    if (!layer) continue;
+    for (let i = 0; i < layer.length; i++) {
+      const feature = layer.feature(i);
+      if (feature.type !== 1) continue;
+      const p = feature.properties as Props;
+      const name = text(p['@name']);
+      const use = text(p.basic_category);
+      if (!name || !use || !(typeof p.confidence === 'number' && p.confidence >= 0.8) || p.operating_status === 'permanently_closed' || p.operating_status === 'temporarily_closed')
+        continue;
+      const point = feature.loadGeometry()[0]?.[0];
+      if (!point) continue;
+      const lon = ((tile.x + point.x / feature.extent) / n) * 360 - 180;
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile.y + point.y / feature.extent)) / n))) * 180) / Math.PI;
+      const x = (lon - bbox.west) * kx;
+      const z = (bbox.north - lat) * kz;
+      if (x < 0 || z < 0 || x >= w || z >= h) continue;
+      found.set(text(p.id) ?? `${tile.x}/${tile.y}/${i}`, { x, z, use, name });
+    }
+  }
+  return [...found.values()];
 }
