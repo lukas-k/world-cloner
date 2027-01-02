@@ -1,6 +1,7 @@
 import * as B from './blocks';
 import { type BuildingFeature, type BuildingKind, ROOF, S } from './features';
-import { NO_WATER, NO_WINDOW, type WorldModel } from './model';
+import { footings } from './look';
+import { NO_WATER, NO_WINDOW, SHOP_FRONT, WALL, type WorldModel } from './model';
 import { edgeDistance, type Outline, outlineOf, rayDistance } from './outline';
 import { isGlass } from './palette';
 import { fillPolygon, hash2 } from './raster';
@@ -19,7 +20,7 @@ const STONE_WALLS = [B.STONE_BRICKS, B.STONE_BRICKS, B.CUT_SANDSTONE, B.ANDESITE
 const BARN_WALLS = [B.BRICKS, B.SPRUCE_PLANKS, B.WHITE_TERRACOTTA, B.OAK_PLANKS, B.DARK_OAK_PLANKS, B.STONE_BRICKS];
 const TOWER_WALLS = [B.LIGHT_GRAY_CONCRETE, B.WHITE_CONCRETE, B.GRAY_CONCRETE];
 const WOODEN = new Set([B.OAK_PLANKS, B.SPRUCE_PLANKS, B.DARK_OAK_PLANKS, B.BIRCH_PLANKS]);
-const ROOF_BY_BLOCK = new Map(B.ROOF_SETS.map((set) => [set.block, set]));
+const ROOF_BY_BLOCK = B.ROOF_SET_OF;
 /** Slate, lead, tile and weathered copper. */
 const CHURCH_ROOFS = [B.DEEPSLATE_TILES, B.DEEPSLATE_TILES, B.COBBLED_DEEPSLATE, B.BRICKS, B.OXIDIZED_CUT_COPPER];
 const DOME_ROOFS = [B.OXIDIZED_CUT_COPPER, B.WEATHERED_CUT_COPPER, B.DEEPSLATE_TILES, B.STONE_BRICKS];
@@ -368,6 +369,8 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[], know
       m.bGlass.push(B.GLASS);
       m.bStyle.push(STYLE.SOLID);
       m.bPlinth.push(0);
+      m.bFoot.push(0);
+      m.bKind.push('generic');
       m.bGroup.push(first + k);
       return;
     }
@@ -375,6 +378,19 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[], know
     m.bGroup.push(first + root(k));
     raise(m, first + k + 1, p, Math.round(g.heightSum / g.cells), g, hanging, (tag) => tag > first && root(tag - 1 - first) === root(k));
   });
+  // Which cells are walls, and which walls stand side by side: what glass panes join.
+  const isWall = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const tag = bld[i];
+    if (tag === 0) continue;
+    const x = i % w;
+    if (x === 0 || x === w - 1 || i < w || i >= n - w || bld[i - 1] !== tag || bld[i + 1] !== tag || bld[i - w] !== tag || bld[i + w] !== tag) isWall[i] = 1;
+  }
+  for (let i = 0; i < n; i++) {
+    if (!isWall[i]) continue;
+    const x = i % w;
+    m.wallJoin[i] = WALL | (i >= w && isWall[i - w] ? 1 : 0) | (x < w - 1 && isWall[i + 1] ? 2 : 0) | (i < n - w && isWall[i + w] ? 4 : 0) | (x > 0 && isWall[i - 1] ? 8 : 0);
+  }
   return placed;
 }
 
@@ -540,6 +556,11 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   m.bGlass.push(glass);
   m.bStyle.push(style | (rise > 0 ? PITCHED_FLAG : 0) | (gable ? GABLE_FLAG : 0));
   m.bPlinth.push(plinth === wall ? 0 : plinth);
+  // A course of stone under the walls of a house, where that is how they are built.
+  const feet = footings(look);
+  const foot = style === STYLE.HOUSE && taggedWall === undefined ? feet[(seed >>> 16) % feet.length] : 0;
+  m.bFoot.push(foot === wall ? 0 : foot);
+  m.bKind.push(kind);
 
   // Level the plot.
   for (let z = z0; z <= z1; z++) {
@@ -1054,9 +1075,14 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
   } else if (isWall) {
     const glass = m.bGlass[b];
     const plinth = m.bPlinth[b];
+    const foot = m.bFoot[b];
     const storeys = top - base;
     const u = m.wallU[i];
     const blank = u === NO_WINDOW;
+    const join = m.wallJoin[i];
+    const shop = (join & SHOP_FRONT) !== 0;
+    // Panes rather than blocks of glass: they sit back in the wall, which gives a front its depth.
+    const paned = style === STYLE.CURTAIN || style === STYLE.GLASS ? glass : (B.PANE_OF.get(glass)?.[join & 15] ?? glass);
     for (let y = from; y <= top; y++) {
       const k = y - base;
       let window = false;
@@ -1069,13 +1095,14 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
             window = k % 3 === 2 && u % 3 !== 0;
             break;
           case STYLE.OFFICE:
-            window = k % 3 !== 1 && u % 3 !== 0;
+            // Two rows of glass to a storey, the band between them where the floor is.
+            window = k % 3 !== 0 && k > 1 && u % 3 !== 0;
             break;
           case STYLE.COMPACT:
             window = k % 2 === 0 && u % 2 === 0;
             break;
           case STYLE.CURTAIN:
-            window = k % 4 !== 1 && u % 5 !== 0;
+            window = k % 4 !== 0 && u % 5 !== 0;
             break;
           case STYLE.GOTHIC:
             // Tall narrow lights, one above the other, with piers between.
@@ -1086,7 +1113,9 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
             break;
         }
       }
-      put(y, window ? glass : k <= 3 && plinth !== 0 ? plinth : wall);
+      // A shop front is glass from the pavement up, under a band for its name.
+      if (shop && k <= 2 && storeys >= 3) put(y, B.PANE_OF.get(B.GLASS)![join & 15]);
+      else put(y, window ? paned : k === 1 && foot !== 0 ? foot : k <= 3 && plinth !== 0 ? plinth : wall);
     }
   }
 
@@ -1096,7 +1125,7 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
     const storeys = top - base;
     for (let y = from + 1; y <= top; y++) {
       const k = y - base;
-      const slab = style === STYLE.HOUSE ? k % 3 === 0 : style === STYLE.OFFICE ? k % 3 === 1 : k % 4 === 1;
+      const slab = style === STYLE.CURTAIN ? k % 4 === 0 : k % 3 === 0;
       if (slab && (k < storeys || (pitched && k === storeys))) put(y, floor);
     }
   }
@@ -1201,13 +1230,64 @@ export function placeDoors(m: WorldModel, entrances: { x: number; z: number }[] 
     }
     return best;
   };
+  /** Left of the way a door faces, as a step in cells: where its hinge is. */
+  const LEFT: [number, number][] = [
+    [-1, 0],
+    [0, -1],
+    [1, 0],
+    [0, 1],
+  ];
   const hang = (i: number, facing: number) => {
     const b = bld[i] - 1;
     const kind = B.DOORS[hash2(b, m.bGroup[b], 9) % B.DOORS.length];
     const x = i % w;
     const z = (i / w) | 0;
-    m.setVoxel(x, m.bBase[b] + 1, z, kind.lower[facing]);
-    m.setVoxel(x, m.bBase[b] + 2, z, kind.upper[facing]);
+    const base = m.bBase[b];
+    m.doors.add(i);
+    // Large buildings have double doors: a second leaf in the wall cell beside the first.
+    const grand = ['religious', 'civic', 'station', 'monument', 'commercial'].includes(m.bKind[b]) || m.bTop[b] - base >= 12;
+    let pair = -1;
+    let pairSide = 0;
+    if (grand) {
+      for (const step of [1, -1]) {
+        const nx = x + LEFT[facing][0] * step;
+        const nz = z + LEFT[facing][1] * step;
+        if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
+        const j = nz * w + nx;
+        const out = bld[j] === bld[i] ? wayOut(j) : null;
+        if (out && out[1] === facing) {
+          pair = j;
+          pairSide = step;
+          break;
+        }
+      }
+    }
+    // Seen from outside, the hinges of a pair are on the outer edges.
+    const single = pair < 0;
+    m.setVoxel(x, base + 1, z, (single || pairSide < 0 ? kind.lower : kind.lowerRight)[facing]);
+    m.setVoxel(x, base + 2, z, (single || pairSide < 0 ? kind.upper : kind.upperRight)[facing]);
+    if (pair >= 0) {
+      m.doors.add(pair);
+      m.setVoxel(pair % w, base + 1, (pair / w) | 0, (pairSide < 0 ? kind.lowerRight : kind.lower)[facing]);
+      m.setVoxel(pair % w, base + 2, (pair / w) | 0, (pairSide < 0 ? kind.upperRight : kind.upper)[facing]);
+    }
+    if (m.bKind[b] === 'religious' && m.bTop[b] - base >= 13) {
+      // Over a church door: a light above the leaves, and higher up a round window.
+      const glass = m.bGlass[b];
+      const cx = pair >= 0 ? (x + (pair % w)) / 2 : x;
+      const cz = pair >= 0 ? (z + ((pair / w) | 0)) / 2 : z;
+      for (let along = -3; along <= 3; along++) {
+        for (let up = 3; up <= 11; up++) {
+          const px = Math.round(cx + LEFT[facing][0] * along - (pair >= 0 ? 0.01 : 0));
+          const pz = Math.round(cz + LEFT[facing][1] * along - (pair >= 0 ? 0.01 : 0));
+          if (px < 0 || pz < 0 || px >= w || pz >= h || bld[pz * w + px] !== bld[i] || (m.wallJoin[pz * w + px] & WALL) === 0) continue;
+          const offset = LEFT[facing][0] !== 0 ? px - cx : pz - cz;
+          const rose = offset * offset + (up - 8.5) * (up - 8.5) <= 6.5;
+          const fan = up === 3 && Math.abs(offset) <= 0.6;
+          if (rose || fan) m.setVoxel(px, base + up, pz, glass);
+        }
+      }
+    }
   };
 
   const served = new Set<number>();

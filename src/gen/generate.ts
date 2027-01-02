@@ -4,6 +4,7 @@ import { encode as encodePng } from 'fast-png';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { type Bbox, gridSize, type Scale } from '../lib/geo';
 import { assemble } from './assemble';
+import { decorateFacades } from './facade';
 import { BLOCKS, WATER } from './blocks';
 import { placeBuildings, placeDoors, tallestBuilding } from './buildings';
 import { VERSION_NAME } from './chunk';
@@ -125,6 +126,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   const buildings = scale <= 2 ? placeBuildings(m, features.buildings, known) : 0;
   buildBridges(m, features.bridges, features.bridgeAreas);
   placeDoors(m, features.entrances);
+  decorateFacades(m);
 
   progress('Planting trees', 0.16);
   scatterDecor(m);

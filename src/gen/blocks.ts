@@ -10,6 +10,7 @@ export interface BlockDef {
 }
 
 const defs: BlockDef[] = [];
+const BLOCKS_SO_FAR = defs;
 
 function def(name: string, color: number, props?: Record<string, string>): number {
   defs.push({ name: `minecraft:${name}`, props, color });
@@ -234,9 +235,10 @@ export const BRICK_WALL = joined('brick_wall', 0x9a5f4d, true);
 export const ANDESITE_WALL = joined('andesite_wall', 0x8f8f8e, true);
 
 /** A door as its lower and upper half, each for the four ways it can face (north, east, south, west). */
-function door(name: string, color: number): { lower: number[]; upper: number[] } {
-  const half = (which: string) => ['north', 'east', 'south', 'west'].map((facing) => def(name, color, { facing, half: which, hinge: 'left', open: 'false', powered: 'false' }));
-  return { lower: half('lower'), upper: half('upper') };
+function door(name: string, color: number): { lower: number[]; upper: number[]; lowerRight: number[]; upperRight: number[] } {
+  const half = (which: string, hinge: string) =>
+    ['north', 'east', 'south', 'west'].map((facing) => def(name, color, { facing, half: which, hinge, open: 'false', powered: 'false' }));
+  return { lower: half('lower', 'left'), upper: half('upper', 'left'), lowerRight: half('lower', 'right'), upperRight: half('upper', 'right') };
 }
 export const DOORS = [door('oak_door', 0x8f7748), door('spruce_door', 0x6a5030), door('dark_oak_door', 0x4a3520)];
 
@@ -244,6 +246,38 @@ export const SMOOTH_STONE_SLAB = def('smooth_stone_slab', 0xa3a3a3, { type: 'bot
 
 /** The lower slab of every block that has one: half a step on ground of that block. */
 export const SLAB_OF = new Map<number, number>([...ROOF_SETS.map((set): [number, number] => [set.block, set.slab]), [SMOOTH_STONE, SMOOTH_STONE_SLAB]]);
+
+/** Panes of each kind of glass, in the sixteen ways a pane joins its neighbours (see `joined`). A pane sits in the middle of its block, so a window of panes is set back in the wall. */
+export const PANE_OF = new Map<number, number[]>([
+  [GLASS, joined('glass_pane', 0xc5e3ea, false)],
+  ...(
+    [
+      [WHITE_STAINED_GLASS, 'white'],
+      [LIGHT_GRAY_STAINED_GLASS, 'light_gray'],
+      [GRAY_STAINED_GLASS, 'gray'],
+      [BLACK_STAINED_GLASS, 'black'],
+      [LIGHT_BLUE_STAINED_GLASS, 'light_blue'],
+      [CYAN_STAINED_GLASS, 'cyan'],
+      [BLUE_STAINED_GLASS, 'blue'],
+      [GREEN_STAINED_GLASS, 'green'],
+      [BROWN_STAINED_GLASS, 'brown'],
+      [YELLOW_STAINED_GLASS, 'yellow'],
+      [PURPLE_STAINED_GLASS, 'purple'],
+    ] as [number, string][]
+  ).map(([block, colour]): [number, number[]] => [block, joined(`${colour}_stained_glass_pane`, BLOCKS_SO_FAR[block].color, false)]),
+]);
+
+/** Shutters: a trapdoor standing open against the wall behind it. Index: the side of the wall it hangs on (north, east, south, west). */
+function shutter(name: string, color: number): number[] {
+  return ['north', 'east', 'south', 'west'].map((facing) => def(name, color, { facing, half: 'bottom', open: 'true', powered: 'false', waterlogged: 'false' }));
+}
+export const SHUTTERS = [shutter('spruce_trapdoor', 0x6a5030), shutter('dark_oak_trapdoor', 0x4a3520), shutter('oak_trapdoor', 0x8f7748)];
+/** The upper half of a slab: a ledge with air under it, for balconies. */
+export const SMOOTH_STONE_LEDGE = def('smooth_stone_slab', 0xa3a3a3, { type: 'top', waterlogged: 'false' });
+export const OAK_LEDGE = def('oak_slab', 0xa5864f, { type: 'top', waterlogged: 'false' });
+
+/** The stairs and slab of every roofing block that has them. */
+export const ROOF_SET_OF = new Map(ROOF_SETS.map((set) => [set.block, set]));
 
 export const LANTERN = def('lantern', 0xf2c15a, { hanging: 'false', waterlogged: 'false' });
 

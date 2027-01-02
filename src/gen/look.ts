@@ -24,6 +24,46 @@ export interface Look {
   bigRoofs?: boolean;
   /** Open ground in towns is earth and dust rather than paving. */
   dusty?: boolean;
+  /** Out of 100 houses: how many have shutters, how many blocks of flats balconies, how many pitched roofs a chimney or dormers. */
+  shutters?: number;
+  balconies?: number;
+  chimneys?: number;
+  dormers?: number;
+  /** Flat-roofed town buildings end in a ledge. */
+  cornice?: boolean;
+  /** Footings under house walls; 0 in the list for none. */
+  foot?: number[];
+}
+
+const STONE_FOOT = [B.STONE_BRICKS, B.ANDESITE, B.COBBLESTONE, 0];
+/** Traits by name of the look; what a look does not say is taken from `temperate`. */
+const TRAITS: Record<string, Partial<Look>> = {
+  temperate: { shutters: 20, balconies: 25, chimneys: 60, dormers: 20, cornice: true, foot: [B.STONE_BRICKS, B.ANDESITE, 0, 0] },
+  alpine: { shutters: 70, balconies: 60, chimneys: 70, dormers: 0, cornice: false, foot: [0] },
+  'central europe': { shutters: 40, balconies: 35, chimneys: 70, dormers: 35, foot: STONE_FOOT },
+  'north sea': { shutters: 5, balconies: 15, chimneys: 90, dormers: 30, foot: [0, 0, B.STONE_BRICKS] },
+  nordic: { shutters: 0, balconies: 20, chimneys: 80, dormers: 15, foot: [B.COBBLESTONE, B.STONE_BRICKS, B.ANDESITE] },
+  mediterranean: { shutters: 75, balconies: 60, chimneys: 30, dormers: 0, foot: [0, 0, B.CUT_SANDSTONE] },
+  arid: { shutters: 10, balconies: 40, chimneys: 0, dormers: 0, cornice: false, foot: [0] },
+  'south asia': { shutters: 10, balconies: 45, chimneys: 0, dormers: 0, cornice: false, foot: [0] },
+  'east asia': { shutters: 0, balconies: 50, chimneys: 5, dormers: 5, cornice: false, foot: [0, B.STONE_BRICKS] },
+  tropics: { shutters: 20, balconies: 30, chimneys: 0, dormers: 0, cornice: false, foot: [0] },
+  africa: { shutters: 15, balconies: 20, chimneys: 0, dormers: 0, cornice: false, foot: [0] },
+  'latin america': { shutters: 20, balconies: 35, chimneys: 5, dormers: 0, cornice: false, foot: [0] },
+  'north america': { shutters: 35, balconies: 10, chimneys: 50, dormers: 25, foot: [B.STONE_BRICKS, B.BRICKS, 0, 0] },
+  oceania: { shutters: 5, balconies: 20, chimneys: 30, dormers: 5, cornice: false, foot: [B.BRICKS, 0] },
+  'eastern europe and northern asia': { shutters: 15, balconies: 35, chimneys: 70, dormers: 10, foot: STONE_FOOT },
+};
+
+/** One trait of a look, with the temperate value where the look does not say. */
+export function trait<K extends 'shutters' | 'balconies' | 'chimneys' | 'dormers'>(look: Look, key: K): number {
+  return look[key] ?? TRAITS[look.name]?.[key] ?? TRAITS.temperate[key] ?? 0;
+}
+export function hasCornice(look: Look): boolean {
+  return look.cornice ?? TRAITS[look.name]?.cornice ?? true;
+}
+export function footings(look: Look): number[] {
+  return look.foot ?? TRAITS[look.name]?.foot ?? TRAITS.temperate.foot!;
 }
 
 const CLAY = [B.BRICKS, B.BRICKS, B.ACACIA_PLANKS, B.ACACIA_PLANKS, B.GRANITE, B.RED_NETHER_BRICKS, B.DARK_OAK_PLANKS, B.NETHER_BRICKS, B.DEEPSLATE_TILES];

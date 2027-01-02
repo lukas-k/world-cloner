@@ -5,6 +5,7 @@ import { placeBuildings, placeDoors, ROOF_SHAPE, roofAt, writeBuildingColumn } f
 import { buildQuery } from '../src/gen/osm';
 import { type BarrierFeature, type BuildingFeature, type LineFeature, type OsmElement, parseLength, parseOsm, ROOF, S } from '../src/gen/features';
 import { generateWorld, safeFolderName } from '../src/gen/generate';
+import { decorateFacades } from '../src/gen/facade';
 import { type Look, lookAt } from '../src/gen/look';
 import { WorldModel } from '../src/gen/model';
 import { parseColour, roofBlock, wallBlock } from '../src/gen/palette';
@@ -299,7 +300,7 @@ describe('generateWorld', () => {
     expect(blockAt(ox + 10, 65, oz + 10)).not.toBe('minecraft:air');
     expect(blockAt(ox + 16, 66, oz + 15)).toBe('minecraft:air');
     // A floor between the storeys.
-    expect(blockAt(ox + 16, 68, oz + 15)).toBe('minecraft:smooth_stone');
+    expect(blockAt(ox + 16, 67, oz + 15)).toBe('minecraft:smooth_stone');
     expect(blockAt(ox + 16, 76, oz + 15)).not.toBe('minecraft:air');
     expect(blockAt(ox + 16, 79, oz + 15)).toBe('minecraft:air');
   });
@@ -557,7 +558,7 @@ describe('buildings in three dimensions', () => {
     for (let z = 0; z < m.h; z++) {
       for (let x = 0; x < m.w; x++) {
         if (m.bld[z * m.w + x] === 0) continue;
-        if (![...column(x, z).blocks.values()].includes('minecraft:glass')) continue;
+        if (![...column(x, z).blocks.values()].includes('minecraft:glass_pane')) continue;
         if (z < 30 && x >= 30) glazed.n++;
         else if (z < 30) glazed.w++;
         else if (x >= 30) glazed.e++;
@@ -572,10 +573,10 @@ describe('buildings in three dimensions', () => {
       { id: 1, rings: [box(10, 10, 20, 20)], kind: 'house', heightM: 0, levels: 2 },
       { id: 2, rings: [box(20, 10, 30, 20)], kind: 'house', heightM: 0, levels: 2 },
     ]);
-    for (let z = 11; z < 19; z++) expect([...column(19, z).blocks.values()]).not.toContain('minecraft:glass');
+    for (let z = 11; z < 19; z++) expect([...column(19, z).blocks.values()]).not.toContain('minecraft:glass_pane');
     const front = [];
     for (let x = 11; x < 19; x++) front.push(...column(x, 10).blocks.values());
-    expect(front).toContain('minecraft:glass');
+    expect(front).toContain('minecraft:glass_pane');
   });
 
   it('takes a second opinion on heights, and builds what only imagery shows', () => {
@@ -1117,5 +1118,89 @@ describe('ground a player can walk up', () => {
     const marked = (x: number) => (m.variant[70 * 100 + x] & 64) !== 0;
     expect([57, 58, 59, 60, 61, 62, 63].some(marked)).toBe(false);
     expect([30, 31, 32, 33, 34, 35].some(marked)).toBe(true);
+  });
+});
+
+describe('fronts with depth', () => {
+  const box = (x0: number, z0: number, x1: number, z1: number) => new Float32Array([x0, z0, x1, z0, x1, z1, x0, z1, x0, z0]);
+  function built(buildings: BuildingFeature[], look = lookAt(51.53, 9.95, 150)) {
+    const m = new WorldModel(60, 60, 1);
+    m.ground.fill(70);
+    m.look = look;
+    for (let z = 44; z < 49; z++) for (let x = 0; x < 60; x++) m.surf[z * 60 + x] = S.ROAD;
+    placeBuildings(m, buildings);
+    placeDoors(m);
+    decorateFacades(m);
+    const extras = () =>
+      [...m.voxels.entries()].flatMap(([key, list]) =>
+        list.map((v) => ({
+          x: (key % m.chunksX) * 16 + ((v >> 12) & 15),
+          z: ((key / m.chunksX) | 0) * 16 + ((v >> 16) & 15),
+          y: (v >>> 20) - 64,
+          name: BLOCKS[v & 0xfff].name.replace('minecraft:', ''),
+          props: BLOCKS[v & 0xfff].props,
+        })),
+      );
+    const wallAt = (x: number, z: number) => {
+      const out = new Map<number, (typeof BLOCKS)[number]>();
+      writeBuildingColumn(m, x, z, (y, id) => out.set(y, BLOCKS[id]));
+      return out;
+    };
+    return { m, extras, wallAt };
+  }
+
+  it('sets windows back as panes that join along the wall', () => {
+    const { wallAt } = built([{ id: 1, rings: [box(10, 20, 24, 32)], kind: 'house', heightM: 0, levels: 2, roofShape: ROOF.GABLED }]);
+    // The south wall runs east-west: its panes join east and west, not towards the room.
+    const panes = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((x) => wallAt(x, 31).get(72)).filter((block) => block?.name === 'minecraft:glass_pane');
+    expect(panes.length).toBeGreaterThanOrEqual(4);
+    for (const pane of panes) expect(pane!.props).toMatchObject({ east: 'true', west: 'true', north: 'false', south: 'false' });
+  });
+
+  it('lets the roof overhang the wall, a step lower on the low side', () => {
+    const { m, extras } = built([{ id: 1, rings: [box(10, 20, 24, 29)], kind: 'house', heightM: 0, levels: 2, roofShape: ROOF.GABLED }]);
+    const top = m.bTop[0];
+    // Ridge east-west: the south eave hangs over z = 29, level with the top of the wall.
+    const eave = extras().filter((e) => e.z === 29 && e.y === top && e.name.endsWith('_stairs'));
+    expect(eave.length).toBeGreaterThanOrEqual(12);
+    expect(eave.every((e) => e.props!.facing === 'north')).toBe(true);
+    // And past the gable ends the roof carries on at its own height.
+    expect(extras().some((e) => e.x === 9 && e.y > top + 1 && /_stairs|_slab/.test(e.name))).toBe(true);
+  });
+
+  it('gives a church a double door and a round window over it', () => {
+    const { m, extras } = built([{ id: 1, rings: [box(10, 14, 30, 40)], kind: 'religious', heightM: 0, levels: 6, roofShape: ROOF.FLAT }]);
+    const leaves = extras().filter((e) => e.name.endsWith('_door') && e.props!.half === 'lower');
+    expect(leaves).toHaveLength(2);
+    expect(new Set(leaves.map((l) => l.props!.hinge))).toEqual(new Set(['left', 'right']));
+    const glass = extras().filter((e) => e.name.endsWith('stained_glass') && e.z === leaves[0].z);
+    expect(glass.length).toBeGreaterThanOrEqual(12);
+    expect(Math.max(...glass.map((g) => g.y)) - m.bBase[0]).toBeGreaterThanOrEqual(10);
+    expect(m.doors.size).toBe(2);
+  });
+
+  it('hangs shutters, balconies and chimneys where that is the custom, and not where it is not', () => {
+    const row = (kind: BuildingFeature['kind'], levels: number): BuildingFeature[] =>
+      Array.from({ length: 5 }, (_, k) => ({
+        id: 500 + k * 13,
+        rings: [box(3 + k * 11, 24, 12 + k * 11, 38)],
+        kind,
+        heightM: 0,
+        levels,
+        roofShape: kind === 'house' ? ROOF.GABLED : ROOF.FLAT,
+      }));
+    const count = (look: Look, kind: BuildingFeature['kind'], levels: number, test: RegExp) =>
+      built(row(kind, levels), look)
+        .extras()
+        .filter((e) => test.test(e.name)).length;
+    const italy = lookAt(41.9, 12.5, 20);
+    const norway = lookAt(59.9, 10.7, 20);
+    expect(count(italy, 'house', 2, /trapdoor/)).toBeGreaterThan(count(norway, 'house', 2, /trapdoor/));
+    expect(count(norway, 'house', 2, /trapdoor/)).toBe(0);
+    expect(count(italy, 'apartments', 5, /iron_bars|oak_fence/)).toBeGreaterThan(0);
+    // Chimneys stand above the ridge: bricks in the air over a house in the north.
+    const { m, extras } = built(row('house', 2), norway);
+    const stacks = extras().filter((e) => (e.name === 'bricks' || e.name === 'stone_bricks') && e.y > m.bTop[0] + 2);
+    expect(stacks.length).toBeGreaterThan(0);
   });
 });

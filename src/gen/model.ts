@@ -3,6 +3,8 @@ import { DEFAULT_LOOK, type Look } from './look';
 
 export const NO_WATER = -32768;
 export const NO_WINDOW = 32767;
+export const WALL = 16;
+export const SHOP_FRONT = 32;
 
 /** One tree, stamped into chunks at write time rather than stored as blocks. */
 export interface Tree {
@@ -50,6 +52,13 @@ export class WorldModel {
   wallU: Int16Array;
   /** 1 where satellite data shows tree crowns; null when there is no such data. */
   canopy: Uint8Array | null = null;
+  /**
+   * Per building cell: bit 16 set for a wall cell; bits 1, 2, 4, 8 for a wall cell
+   * to the north, east, south, west, which glass panes join; bit 32 for a shop front.
+   */
+  wallJoin: Uint8Array;
+  /** Cells that have a door in them. */
+  doors = new Set<number>();
   /** Cells of building parts that hang in the air: cell -> y of their lowest block. */
   bldFloor = new Map<number, number>();
 
@@ -60,6 +69,10 @@ export class WorldModel {
   bRoof: number[] = [];
   bGlass: number[] = [];
   bStyle: number[] = [];
+  /** Block of the lowest course of the walls (a stone footing), else 0. */
+  bFoot: number[] = [];
+  /** What kind of building each entry is. */
+  bKind: string[] = [];
   /** The building each entry belongs to: parts of one building share a number. */
   bGroup: number[] = [];
   /** Block of the ground floor where it differs from the walls above, else 0. */
@@ -92,6 +105,7 @@ export class WorldModel {
     this.bld = new Int32Array(this.n);
     this.roofH = new Uint16Array(this.n);
     this.wallU = new Int16Array(this.n);
+    this.wallJoin = new Uint8Array(this.n);
   }
 
   inGrid(x: number, z: number): boolean {

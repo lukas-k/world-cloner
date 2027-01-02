@@ -75,6 +75,9 @@ does not work without it.
 - Elevation comes from laser surveys of 1 to 2 m where a country has published one
   (much of Europe and North America); elsewhere it is 10 to 30 m, and in downtowns with
   very tall buildings the ground can then be bumpy, because the survey saw roofs.
+- Fronts get their depth from what the region usually has (eaves, shutters, balconies,
+  chimneys, dormers, stone footings), by chance per building. None of it is mapped for a
+  single house, so it is typical, not a likeness.
 - Inside, buildings have floors but no stairs, rooms or furniture. Each has one door
   (more where entrances are mapped), in the wall nearest a street.
 - Which crop grows in which field is chance; that there are fields of about that size
