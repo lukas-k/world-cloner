@@ -22,20 +22,25 @@ export const MAX_SPAN = 0.4;
 
 export const COVER = { NONE: 0, TREES: 10, SHRUB: 20, GRASS: 30, CROPS: 40, BUILT: 50, BARE: 60, SNOW: 70, WATER: 80, WETLAND: 90, MANGROVE: 95, MOSS: 100 } as const;
 
-/** A grid of WorldCover classes; row 0 is the northern edge. */
-export interface Landcover {
+/** A grid of one byte per cell over a piece of the earth; row 0 is the northern edge. */
+export interface GeoGrid {
   width: number;
   height: number;
   west: number;
   north: number;
-  /** Degrees per cell. */
+  /** Degrees of longitude per cell. */
   step: number;
+  /** Degrees of latitude per cell, where that differs. */
+  stepLat?: number;
   data: Uint8Array;
 }
 
+/** A grid of WorldCover classes. */
+export type Landcover = GeoGrid;
+
 export type FetchRange = (url: string, from: number, to: number) => Promise<Uint8Array | null>;
 
-const defaultFetch: FetchRange = async (url, from, to) => {
+export const defaultFetch: FetchRange = async (url, from, to) => {
   const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } });
   // Open sea has no file.
   if (res.status === 404 || res.status === 403) return null;
@@ -49,19 +54,31 @@ function fileName(lat: number, lon: number): string {
   return `ESA_WorldCover_10m_2021_v200_${ns}${String(Math.abs(lat)).padStart(2, '0')}${ew}${String(Math.abs(lon)).padStart(3, '0')}_Map.tif`;
 }
 
-interface Directory {
+export interface Directory {
   tile: number;
   across: number;
   offsets: Uint32Array;
   counts: Uint32Array;
 }
 
-/** The first image of a tiled, deflate-packed, one-byte-a-cell TIFF: just what these files are. */
-function readDirectory(head: Uint8Array): Directory {
+/**
+ * One image of a tiled, deflate-packed, one-byte-a-cell TIFF: just what these
+ * files are. `which` counts the full-resolution image and its ever smaller
+ * copies, leaving out the one-bit masks some files carry between them.
+ */
+export function readDirectory(head: Uint8Array, which = 0): Directory {
   const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
   const little = head[0] === 0x49;
   if (view.getUint16(2, little) !== 42) throw new Error('Land cover file has an unexpected format');
-  const at = view.getUint32(4, little);
+  let at = view.getUint32(4, little);
+  for (let seen = 0; ;) {
+    if (at === 0 || at + 2 > head.length) throw new Error('Land cover file has an unexpected format');
+    const count = view.getUint16(at, little);
+    let bits = 8;
+    for (let i = 0; i < count; i++) if (view.getUint16(at + 2 + i * 12, little) === 258) bits = view.getUint16(at + 2 + i * 12 + 8, little);
+    if (bits === 8 && seen++ === which) break;
+    at = view.getUint32(at + 2 + count * 12, little);
+  }
   const entries = view.getUint16(at, little);
   const tags = new Map<number, { type: number; count: number; value: number }>();
   for (let i = 0; i < entries; i++) {
@@ -144,11 +161,11 @@ export async function readLandcover(bbox: Bbox, fetchRange: FetchRange = default
   return { width, height, west: x0 / PER_DEGREE - 180, north: 90 - y0 / PER_DEGREE, step: thin / PER_DEGREE, data };
 }
 
-const MAGIC = 0x31304357; // "WC01"
+const MAGIC = 0x32304357; // "WC02"
 
 /** The grid as bytes, for sending from the relay to the page. */
 export function packLandcover(cover: Landcover): Uint8Array {
-  const out = new Uint8Array(32 + cover.data.length);
+  const out = new Uint8Array(40 + cover.data.length);
   const view = new DataView(out.buffer);
   view.setUint32(0, MAGIC, true);
   view.setUint16(4, cover.width, true);
@@ -156,17 +173,20 @@ export function packLandcover(cover: Landcover): Uint8Array {
   view.setFloat64(8, cover.west, true);
   view.setFloat64(16, cover.north, true);
   view.setFloat64(24, cover.step, true);
-  out.set(cover.data, 32);
+  view.setFloat64(32, cover.stepLat ?? cover.step, true);
+  out.set(cover.data, 40);
   return out;
 }
 
 export function unpackLandcover(bytes: Uint8Array): Landcover {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < 32 || view.getUint32(0, true) !== MAGIC) throw new Error('Unexpected land cover answer');
+  if (bytes.length < 40 || view.getUint32(0, true) !== MAGIC) throw new Error('Unexpected land cover answer');
   const width = view.getUint16(4, true);
   const height = view.getUint16(6, true);
-  if (bytes.length !== 32 + width * height) throw new Error('Unexpected land cover answer');
-  return { width, height, west: view.getFloat64(8, true), north: view.getFloat64(16, true), step: view.getFloat64(24, true), data: bytes.slice(32) };
+  if (bytes.length !== 40 + width * height) throw new Error('Unexpected land cover answer');
+  const step = view.getFloat64(24, true);
+  const stepLat = view.getFloat64(32, true);
+  return { width, height, west: view.getFloat64(8, true), north: view.getFloat64(16, true), step, ...(stepLat !== step ? { stepLat } : {}), data: bytes.slice(40) };
 }
 
 /** The address the relay answers at for an area. Rounded outwards to a coarse grid, so that neighbours share cached answers. */
@@ -178,8 +198,8 @@ export function landcoverQuery(bbox: Bbox): string {
 }
 
 /** Ask the website's own relay. Null when there is no land cover (sea) or no relay (a copy of the site served as plain files). */
-export async function fetchLandcover(bbox: Bbox, signal?: AbortSignal, base = ''): Promise<Landcover | null> {
-  const res = await fetch(`${base}/api/landcover?${landcoverQuery(bbox)}`, { signal });
+export async function fetchLandcover(bbox: Bbox, signal?: AbortSignal, base = '', what: 'landcover' | 'canopy' = 'landcover'): Promise<GeoGrid | null> {
+  const res = await fetch(`${base}/api/${what}?${landcoverQuery(bbox)}`, { signal });
   if (res.status === 204 || res.status === 404) return null;
   if (!res.ok) throw new Error(`Land cover relay answered ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());

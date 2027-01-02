@@ -44,6 +44,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const bonus = new AbortController();
     const overtureLoading = opts.scale <= 2 ? fetchOverture(opts.bbox, undefined, bonus.signal).catch(() => null) : Promise.resolve(null);
     const landcoverLoading = fetchLandcover(opts.bbox, bonus.signal).catch(() => null);
+    const canopyLoading = opts.scale <= 2 ? fetchLandcover(opts.bbox, bonus.signal, '', 'canopy').catch(() => null) : Promise.resolve(null);
     const [elevation, tiles] = await Promise.all([
       fetchElevationBest(opts.bbox, w, h, opts.scale, (f) => {
         terrain = f;
@@ -61,10 +62,10 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const osm = await Promise.race([osmLoading, patience]);
     giveUp.abort();
     const soon = new Promise<null>((resolve) => setTimeout(resolve, 6_000, null));
-    const [overture, landcover] = await Promise.all([Promise.race([overtureLoading, soon]), Promise.race([landcoverLoading, soon])]);
+    const [overture, landcover, canopy] = await Promise.all([Promise.race([overtureLoading, soon]), Promise.race([landcoverLoading, soon]), Promise.race([canopyLoading, soon])]);
     bonus.abort();
     // A world without any map data is still worth having; the result says so.
-    const result = generateWorld(opts, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover }, (stage, fraction) => {
+    const result = generateWorld(opts, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy }, (stage, fraction) => {
       post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
     });
     post({ type: 'done', result }, [result.zip.buffer as ArrayBuffer, result.preview.rgba.buffer as ArrayBuffer]);

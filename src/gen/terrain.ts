@@ -1,7 +1,7 @@
 // Ground shape: heights, water, sea and what covers each column.
 import { MAX_Y, MIN_Y, SLAB_OF } from './blocks';
 import { type BuildingFeature, type Features, type Grid, LEAF, type LineFeature, PAVED, S, WATER_FLOWING } from './features';
-import { COVER, type Landcover } from './landcover';
+import { COVER, type GeoGrid, type Landcover } from './landcover';
 import { topBlock } from './materials';
 import { outlineOf } from './outline';
 import { NO_WATER, type WorldModel } from './model';
@@ -469,6 +469,24 @@ export function applyLandcover(m: WorldModel, cover: Landcover, grid: Grid, lati
           break;
         // Grass and moss stay open: altitude and slope decide below what grows there.
       }
+    }
+  }
+}
+
+/** Take the measured tree heights onto the grid: metres per cell, 0 where nothing grows. */
+export function applyCanopy(m: WorldModel, heights: GeoGrid, grid: Grid) {
+  const { w, h } = m;
+  const { bbox } = grid;
+  const out = (m.treeHeight = new Uint8Array(m.n));
+  const lonPerCell = (bbox.east - bbox.west) / w;
+  const latPerCell = (bbox.north - bbox.south) / h;
+  const stepLat = heights.stepLat ?? heights.step;
+  for (let z = 0; z < h; z++) {
+    const row = Math.floor((heights.north - (bbox.north - (z + 0.5) * latPerCell)) / stepLat);
+    if (row < 0 || row >= heights.height) continue;
+    for (let x = 0; x < w; x++) {
+      const col = Math.floor((bbox.west + (x + 0.5) * lonPerCell - heights.west) / heights.step);
+      if (col >= 0 && col < heights.width) out[z * w + x] = heights.data[row * heights.width + col];
     }
   }
 }

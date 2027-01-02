@@ -25,7 +25,31 @@ const packed = new Uint32Array(2 * 1024); // worst case: 4096 entries at 12 bits
  * Serialise one chunk to uncompressed NBT. `blocks` holds block ids for the
  * whole chunk column. Light is left for the game to compute (isLightOn = 0).
  */
-export function writeChunkNbt(w: NbtWriter, cx: number, cz: number, blocks: Uint16Array): Uint8Array {
+export function writeChunkNbt(w: NbtWriter, cx: number, cz: number, blocks: Uint16Array, biomes?: { names: readonly string[]; cells: Uint8Array }): Uint8Array {
+  // Biomes come in cells of 4 x 4 x 4; a column has one biome from top to bottom, so every section carries the same sixteen.
+  let biomePalette: number[] = [0];
+  let biomeData: Uint32Array | null = null;
+  let biomeLongs = 0;
+  if (biomes) {
+    biomePalette = [...new Set(biomes.cells)];
+    if (biomePalette.length > 1) {
+      let bits = 1;
+      while (1 << bits < biomePalette.length) bits++;
+      const perLong = Math.floor(64 / bits);
+      biomeLongs = Math.ceil(64 / perLong);
+      biomeData = new Uint32Array(biomeLongs * 2);
+      for (let index = 0; index < 64; index++) {
+        const v = biomePalette.indexOf(biomes.cells[index & 15]);
+        const long = Math.floor(index / perLong);
+        const offset = (index % perLong) * bits;
+        if (offset >= 32) biomeData[long * 2 + 1] |= v << (offset - 32);
+        else {
+          biomeData[long * 2] |= v << offset;
+          if (offset + bits > 32) biomeData[long * 2 + 1] |= v >>> (32 - offset);
+        }
+      }
+    }
+  }
   w.reset();
   w.beginCompound('');
   w.int('DataVersion', DATA_VERSION);
@@ -91,8 +115,9 @@ export function writeChunkNbt(w: NbtWriter, cx: number, cz: number, blocks: Uint
     w.endCompound(); // block_states
 
     w.beginCompound('biomes');
-    w.beginList('palette', TAG.String, 1);
-    w.string(null, 'minecraft:plains');
+    w.beginList('palette', TAG.String, biomePalette.length);
+    for (const entry of biomePalette) w.string(null, biomes ? biomes.names[entry] : 'minecraft:plains');
+    if (biomeData) w.longArrayHalves('data', biomeData, biomeLongs);
     w.endCompound();
 
     w.endCompound(); // section

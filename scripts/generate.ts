@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { encode } from 'fast-png';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
+import { readCanopy } from '../src/gen/canopy';
 import { fetchElevationBest } from '../src/gen/elevation';
 import { generateWorld } from '../src/gen/generate';
 import { type Landcover, packLandcover, readLandcover, unpackLandcover } from '../src/gen/landcover';
@@ -51,7 +52,7 @@ const tilePack = [
   (value: RawTile[]) => strToU8(JSON.stringify(value.map((t) => ({ ...t, data: Buffer.from(t.data).toString('base64') })))),
   (bytes: Uint8Array) => (JSON.parse(strFromU8(bytes)) as (Omit<RawTile, 'data'> & { data: string })[]).map((t) => ({ ...t, data: new Uint8Array(Buffer.from(t.data, 'base64')) })),
 ] as const;
-const [elevation, osmLoaded, tilesLoaded, overture, landcover] = await Promise.all([
+const [elevation, osmLoaded, tilesLoaded, overture, landcover, canopy] = await Promise.all([
   cached(
     'elevation2.bin',
     () => fetchElevationBest(bbox, w, h, scale),
@@ -74,12 +75,23 @@ const [elevation, osmLoaded, tilesLoaded, overture, landcover] = await Promise.a
   process.env.LANDCOVER === '0'
     ? null
     : cached<Landcover | null>(
-        'landcover.bin',
+        'landcover2.bin',
         () => readLandcover(bbox),
         (value) => (value ? packLandcover(value) : new Uint8Array(0)),
         (bytes) => (bytes.length ? unpackLandcover(bytes) : null),
       ).catch((err) => {
         console.warn(`Land cover failed: ${err.message}`);
+        return null;
+      }),
+  process.env.LANDCOVER === '0' || scale > 2
+    ? null
+    : cached<Landcover | null>(
+        'canopy.bin',
+        () => readCanopy(bbox),
+        (value) => (value ? packLandcover(value) : new Uint8Array(0)),
+        (bytes) => (bytes.length ? unpackLandcover(bytes) : null),
+      ).catch((err) => {
+        console.warn(`Tree heights failed: ${err.message}`);
         return null;
       }),
 ]);
@@ -89,7 +101,7 @@ console.log(`elevation: ${elevation.fine ? 'laser surveys (Mapterhorn)' : 'world
 lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.length} map tiles` : 'no map data'}${overture ? `, ${overture.length} Overture tiles` : ''})`);
 
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
-const result = generateWorld({ bbox, scale, name, gameMode }, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover });
+const result = generateWorld({ bbox, scale, name, gameMode }, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy });
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
 

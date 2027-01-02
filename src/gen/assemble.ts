@@ -1,5 +1,6 @@
 // Turns the column model into chunks and region files.
 import { zlibSync } from 'fflate';
+import { BIOMES } from './biome';
 import * as B from './blocks';
 import { writeBuildingColumn } from './buildings';
 import { CHUNK_VOLUME, writeChunkNbt } from './chunk';
@@ -7,7 +8,7 @@ import { fillBlock, topBlock } from './materials';
 import { NO_WATER, type WorldModel } from './model';
 import { NbtWriter } from './nbt';
 import { RegionWriter } from './region';
-import { stampTree } from './vegetation';
+import { stampTree } from './trees';
 
 export interface Assembled {
   regions: { name: string; data: Uint8Array }[];
@@ -28,6 +29,7 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
   const worldCx0 = m.originX >> 4;
   const worldCz0 = m.originZ >> 4;
   const small = m.scale > 1;
+  const biomeCells = new Uint8Array(16);
   let done = 0;
 
   for (let cz = 0; cz < m.chunksZ; cz++) {
@@ -84,7 +86,7 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
             const at = (yb << 8) | (lz << 4) | lx;
             // Leaves only grow into free space; trunks replace leaves.
             const current = blocks[at];
-            if (current !== B.AIR && !(current >= B.OAK_LEAVES && current <= B.SPRUCE_LEAVES)) return;
+            if (current !== B.AIR && !B.LEAVES.has(current)) return;
             blocks[at] = id;
             if (yb > highest) highest = yb;
           });
@@ -116,7 +118,15 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
 
       const wcx = worldCx0 + cx;
       const wcz = worldCz0 + cz;
-      const compressed = zlibSync(writeChunkNbt(nbt, wcx, wcz, blocks), { level: 4 });
+      // One biome for each 4 x 4 cells of the chunk, read at their middle.
+      for (let bz = 0; bz < 4; bz++) {
+        for (let bx = 0; bx < 4; bx++) {
+          const x = Math.min(w - 1, x0 + bx * 4 + 2);
+          const z = Math.min(h - 1, z0 + bz * 4 + 2);
+          biomeCells[bz * 4 + bx] = m.biome[z * w + x];
+        }
+      }
+      const compressed = zlibSync(writeChunkNbt(nbt, wcx, wcz, blocks, { names: BIOMES, cells: biomeCells }), { level: 4 });
       const rx = wcx >> 5;
       const rz = wcz >> 5;
       const rkey = `${rx},${rz}`;

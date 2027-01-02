@@ -1,6 +1,7 @@
 // Turns raw OpenStreetMap elements into drawable features in grid space.
 import type { Bbox } from '../lib/geo';
 import { lookAt } from './look';
+import { treeOfGenus } from './trees';
 import { roofBlock, wallBlock } from './palette';
 import { hash2 } from './raster';
 
@@ -153,7 +154,8 @@ export interface Features {
   bridges: LineFeature[];
   barriers: BarrierFeature[];
   buildings: BuildingFeature[];
-  trees: { x: number; z: number; leaf: number }[];
+  /** Mapped single trees: leaf type, and where mapped their kind (a trees.TREE value) and height in metres. */
+  trees: { x: number; z: number; leaf: number; kind?: number; heightM?: number }[];
   treeRows: Float32Array[];
   /** Outlines of whole bridges, where mapped: what lies inside is deck even between the carriageways. */
   bridgeAreas?: { rings: Float32Array[]; structure?: BridgeStructure }[];
@@ -501,7 +503,8 @@ export function parseOsm(elements: OsmElement[], grid: Grid): Features {
       const x = (el.lon - bbox.west) * kx;
       const z = (bbox.north - el.lat) * kz;
       if (tags.natural === 'tree') {
-        f.trees.push({ x, z, leaf: leafOf(tags) });
+        const kind = treeOfGenus(tags.genus, tags.species);
+        f.trees.push({ x, z, leaf: leafOf(tags), kind: kind < 0 ? undefined : kind, heightM: parseLength(tags.height) || undefined });
       } else if (tags.highway === 'street_lamp') {
         f.lamps!.push({ x, z });
       } else if (tags.highway === 'crossing') {

@@ -279,6 +279,18 @@ export const OAK_LEDGE = def('oak_slab', 0xa5864f, { type: 'top', waterlogged: '
 /** The stairs and slab of every roofing block that has them. */
 export const ROOF_SET_OF = new Map(ROOF_SETS.map((set) => [set.block, set]));
 
+export const JUNGLE_LOG = def('jungle_log', 0x554419, { axis: 'y' });
+export const ACACIA_LOG = def('acacia_log', 0x676157, { axis: 'y' });
+export const DARK_OAK_LOG = def('dark_oak_log', 0x3c2e1a, { axis: 'y' });
+export const CHERRY_LOG = def('cherry_log', 0x36212c, { axis: 'y' });
+const leaf = { distance: '7', persistent: 'true', waterlogged: 'false' };
+export const JUNGLE_LEAVES = def('jungle_leaves', 0x3a8a1c, leaf);
+export const ACACIA_LEAVES = def('acacia_leaves', 0x6a8a2c, leaf);
+export const DARK_OAK_LEAVES = def('dark_oak_leaves', 0x2f6a1e, leaf);
+export const CHERRY_LEAVES = def('cherry_leaves', 0xf0b4d2, leaf);
+/** Every block that is foliage: trees grow into free space and into each other's leaves, nothing else. */
+export const LEAVES = new Set([OAK_LEAVES, BIRCH_LEAVES, SPRUCE_LEAVES, JUNGLE_LEAVES, ACACIA_LEAVES, DARK_OAK_LEAVES, CHERRY_LEAVES]);
+
 export const LANTERN = def('lantern', 0xf2c15a, { hanging: 'false', waterlogged: 'false' });
 
 export const BLOCKS: readonly BlockDef[] = defs;

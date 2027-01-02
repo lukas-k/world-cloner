@@ -7,6 +7,8 @@ export interface LevelOptions {
   /** 0 = survival, 1 = creative */
   gameType: 0 | 1;
   spawn: { x: number; y: number; z: number };
+  /** Which way the player looks at first, in degrees from south through west. */
+  spawnAngle?: number;
   lastPlayedMs: number;
 }
 
@@ -44,10 +46,11 @@ export function buildLevelDat(opts: LevelOptions): Uint8Array {
   w.int('SpawnX', opts.spawn.x);
   w.int('SpawnY', opts.spawn.y);
   w.int('SpawnZ', opts.spawn.z);
-  w.float('SpawnAngle', 0);
+  w.float('SpawnAngle', opts.spawnAngle ?? 0);
 
   w.long('Time', 0);
-  w.long('DayTime', 1000);
+  // Early morning: low light, and a whole day before the first night.
+  w.long('DayTime', 500);
   w.byte('raining', 0);
   w.int('rainTime', 60000);
   w.byte('thundering', 0);

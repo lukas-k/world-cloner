@@ -4,18 +4,19 @@ import { encode as encodePng } from 'fast-png';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { type Bbox, gridSize, type Scale } from '../lib/geo';
 import { assemble } from './assemble';
+import { assignBiomes } from './biome';
 import { decorateFacades } from './facade';
 import { BLOCKS, WATER } from './blocks';
 import { placeBuildings, placeDoors, tallestBuilding } from './buildings';
 import { VERSION_NAME } from './chunk';
 import { type OsmElement, parseOsm, S } from './features';
-import type { Landcover } from './landcover';
+import type { GeoGrid, Landcover } from './landcover';
 import { buildLevelDat } from './level';
 import { lookAt } from './look';
 import { parseOverture } from './overture';
 import { NO_WATER, WorldModel } from './model';
 import { buildBridges, layRails, levelPiers, placeStreetFurniture, raiseBarriers } from './structures';
-import { applyHeights, applyLandcover, despike, fillDefaultSurface, fitVertical, levelRoads, paintSurface, shapeWater, smooth } from './terrain';
+import { applyCanopy, applyHeights, applyLandcover, despike, fillDefaultSurface, fitVertical, levelRoads, paintSurface, shapeWater, smooth } from './terrain';
 import { parseTiles, type RawTile } from './tiles';
 import { plantTrees, scatterDecor } from './vegetation';
 
@@ -39,6 +40,8 @@ export interface GenerateInputs {
   overture?: RawTile[] | null;
   /** Land cover from satellite images: trees, sealed ground, fields where the map says nothing. */
   landcover?: Landcover | null;
+  /** Tree heights measured from above, in metres: where each tree stands and how tall it is. */
+  canopy?: GeoGrid | null;
 }
 
 /** Where the buildings, roads and land cover came from. */
@@ -115,12 +118,14 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   }
   paintSurface(m, features, known.length > 0 ? [...features.buildings, ...known] : features.buildings);
   if (inputs.landcover) applyLandcover(m, inputs.landcover, grid, latitude);
+  if (inputs.canopy && scale <= 2) applyCanopy(m, inputs.canopy, grid);
   const fit = fitVertical(m, scale <= 2 ? Math.max(tallestBuilding(features.buildings, scale), tallestBuilding(known, scale)) : 0);
   applyHeights(m, fit);
   levelRoads(m, features.lines, fit);
   shapeWater(m, fit);
   levelPiers(m);
   fillDefaultSurface(m, latitude);
+  assignBiomes(m, latitude);
 
   progress('Raising buildings', 0.1);
   const buildings = scale <= 2 ? placeBuildings(m, features.buildings, known) : 0;
@@ -147,6 +152,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       name: opts.name.trim() || folderName,
       gameType: opts.gameMode === 'creative' ? 1 : 0,
       spawn,
+      spawnAngle: spawn.angle,
       lastPlayedMs: Date.now(),
     }),
     'icon.png': renderIcon(preview),
@@ -208,8 +214,11 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   };
 }
 
-/** The open spot nearest the middle of the map, in world coordinates. */
-function pickSpawn(m: WorldModel, topY: Int16Array): { x: number; y: number; z: number } {
+/**
+ * Where the player starts: on a street or square near the middle of the map,
+ * under open sky, looking at the tallest building around. In world coordinates.
+ */
+function pickSpawn(m: WorldModel, topY: Int16Array): { x: number; y: number; z: number; angle: number } {
   const cx = m.w >> 1;
   const cz = m.h >> 1;
   let best = cz * m.w + cx;
@@ -223,16 +232,38 @@ function pickSpawn(m: WorldModel, topY: Int16Array): { x: number; y: number; z: 
       const i = z * m.w + x;
       const cls = m.surf[i];
       if (cls === S.BUILDING || m.waterTop[i] !== NO_WATER) continue;
-      // Prefer open ground over standing in a tree top.
-      const canopy = topY[i] - m.ground[i] > 1 ? 400 : 0;
-      const score = dx * dx + dz * dz + canopy;
+      // Not in a tree top or under one, and rather on paving than in somebody's garden.
+      const covered = topY[i] - m.ground[i] > 2 ? 2500 : 0;
+      const soft = cls === S.PAVING || cls === S.YARD ? 0 : cls === S.ROAD ? 150 : 700;
+      const score = dx * dx + dz * dz + covered + soft;
       if (score < bestScore) {
         bestScore = score;
         best = i;
       }
     }
   }
-  return { x: m.originX + (best % m.w), y: topY[best] + 1, z: m.originZ + ((best / m.w) | 0) };
+  const x = best % m.w;
+  const z = (best / m.w) | 0;
+  // Face the landmark: the tallest building within a couple of hundred blocks, nearer ones first among equals.
+  let angle = 0;
+  let pull = 0;
+  for (let dz = -200; dz <= 200; dz += 2) {
+    for (let dx = -200; dx <= 200; dx += 2) {
+      if (!m.inGrid(x + dx, z + dz)) continue;
+      const tag = m.bld[(z + dz) * m.w + x + dx];
+      if (tag === 0) continue;
+      const height = m.bTop[tag - 1] - m.bBase[tag - 1];
+      const distance = Math.hypot(dx, dz);
+      if (distance < 12) continue;
+      const score = height * height - distance * 0.5;
+      if (score > pull) {
+        pull = score;
+        // The game counts the way a player looks from south (0) through west (90).
+        angle = (Math.atan2(-dx, dz) * 180) / Math.PI;
+      }
+    }
+  }
+  return { x: m.originX + x, y: topY[best] + 1, z: m.originZ + z, angle };
 }
 
 /** Top-down picture of the finished world, at most 1024 pixels on its long side. */
@@ -316,6 +347,7 @@ function readme(opts: GenerateOptions, w: number, h: number): string {
     `(https://www.openstreetmap.org/copyright). Map tiles: OpenFreeMap, (c) OpenMapTiles.`,
     `Buildings also from Overture Maps Foundation (https://overturemaps.org), which includes`,
     `footprints by Microsoft, Google and Esri Community Maps contributors.`,
+    `Tree heights: Meta and World Resources Institute, High Resolution Canopy Height Maps, CC BY 4.0.`,
     `Land cover: (c) ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021)`,
     `processed by the ESA WorldCover consortium, CC BY 4.0.`,
     `Elevation data: Mapterhorn (https://mapterhorn.com/attribution) where it has laser surveys, else`,

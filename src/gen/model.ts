@@ -14,6 +14,8 @@ export interface Tree {
   y: number;
   kind: number;
   seed: number;
+  /** Height in blocks where it is known (mapped, or measured from above); otherwise the kind decides. */
+  height?: number;
 }
 
 /**
@@ -52,6 +54,10 @@ export class WorldModel {
   wallU: Int16Array;
   /** 1 where satellite data shows tree crowns; null when there is no such data. */
   canopy: Uint8Array | null = null;
+  /** Height of the trees over each cell in metres, 0 for none; null when there is no such data. */
+  treeHeight: Uint8Array | null = null;
+  /** Biome of each column, as an index into biome.BIOMES. */
+  biome: Uint8Array;
   /**
    * Per building cell: bit 16 set for a wall cell; bits 1, 2, 4, 8 for a wall cell
    * to the north, east, south, west, which glass panes join; bit 32 for a shop front.
@@ -106,6 +112,7 @@ export class WorldModel {
     this.roofH = new Uint16Array(this.n);
     this.wallU = new Int16Array(this.n);
     this.wallJoin = new Uint8Array(this.n);
+    this.biome = new Uint8Array(this.n);
   }
 
   inGrid(x: number, z: number): boolean {
