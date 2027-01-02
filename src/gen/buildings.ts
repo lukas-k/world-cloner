@@ -1,7 +1,7 @@
 import * as B from './blocks';
 import { type BuildingFeature, type BuildingKind, ROOF, S } from './features';
 import { footings } from './look';
-import { NO_WATER, NO_WINDOW, SHOP_FRONT, WALL, type WorldModel } from './model';
+import { NO_WATER, NO_WINDOW, SHOP_FRONT, STAIR_OPEN, WALL, type WorldModel } from './model';
 import { edgeDistance, type Outline, outlineOf, rayDistance } from './outline';
 import { isGlass } from './palette';
 import { fillPolygon, hash2 } from './raster';
@@ -1132,7 +1132,8 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
     for (let y = from + 1; y <= top; y++) {
       const k = y - base;
       const slab = style === STYLE.CURTAIN ? k % 4 === 0 : k % 3 === 0;
-      if (slab && (k < storeys || (pitched && k === storeys))) put(y, floor);
+      // Where the stairs come up, the floor is open; the attic has no stairs and is closed.
+      if (slab && (k < storeys || (pitched && k === storeys)) && !(k < storeys && (m.wallJoin[i] & STAIR_OPEN) !== 0)) put(y, floor);
     }
   }
 

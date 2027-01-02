@@ -46,6 +46,7 @@ may not read directly.
 | `src/gen/landcover.ts`, `api/landcover.ts`                           | Satellite land cover, and the relay that fetches it          |
 | `src/gen/canopy.ts`, `api/canopy.ts`, `trees.ts`                     | Measured tree heights and their relay; how trees grow        |
 | `src/gen/biome.ts`, `look.ts`, `facade.ts`                           | Climate per column; regional looks; what stands out of walls |
+| `src/gen/street.ts`, `interior.ts`                                   | Names, street furniture, cars and life; rooms and stairs     |
 | `src/gen/terrain.ts`                                                 | Elevation cleanup, height fit, water, sea, default surface   |
 | `src/gen/buildings.ts`, `vegetation.ts`, `structures.ts`             | Things standing on the ground                                |
 | `src/gen/assemble.ts`, `chunk.ts`, `region.ts`, `nbt.ts`, `level.ts` | The Minecraft file formats                                   |

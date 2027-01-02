@@ -6,6 +6,8 @@ export const NO_WATER = -32768;
 export const NO_WINDOW = 32767;
 export const WALL = 16;
 export const SHOP_FRONT = 32;
+/** On a cell inside a building: the floors are open here, for the stairs. */
+export const STAIR_OPEN = 64;
 
 /** One tree, stamped into chunks at write time rather than stored as blocks. */
 export interface Tree {

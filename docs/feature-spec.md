@@ -45,6 +45,7 @@ does not work without it.
 | Bridges as structures: one deck, parapets, piers, arches     | 4     | 3    | A river bridge was a row of slabs on posts. Mapped arch, truss, suspension and cable-stayed bridges are built as such.                               |
 | Names to read: streets, house numbers, shops, stops          | 5     | 3    | A town without a word in it is a model. Names come from the map only; none is made up.                                                               |
 | Street furniture, parked cars, people and animals            | 4     | 3    | Hydrants, bins, post boxes, bus stops, traffic lights, power lines where mapped. Cars, villagers and cattle are typical, not a record.               |
+| Furnished interiors, stairs, light; survival-ready           | 4     | 3    | Through every window was an empty shell with no way upstairs. Now houses are places, and loot, beds and trades make survival play possible.          |
 | Doors, paired windows, floors inside                         | 3     | 2    | Houses were shells without a way in. A door towards the street and a floor per storey make them places.                                              |
 | Fields with different crops                                  | 3     | 1    | Mapped farmland is one shape for many fields; as one crop, or as bare soil, it looked like nothing on earth.                                         |
 | Laser-survey elevation where it exists (Mapterhorn)          | 4     | 2    | 1 to 2 m instead of 10 to 30 m: road cuttings, banks and dikes are in the data. Much of Europe and North America has it.                             |
@@ -80,8 +81,16 @@ does not work without it.
 - Fronts get their depth from what the region usually has (eaves, shutters, balconies,
   chimneys, dormers, stone footings), by chance per building. None of it is mapped for a
   single house, so it is typical, not a likeness.
-- Inside, buildings have floors but no stairs, rooms or furniture. Each has one door
+- Inside, each building has a staircase, light in its ceilings and furniture that
+  fits what it is (a home, a shop of some kind, a cafe, an office, a church). No room
+  is a record of a real one, and there are no partition walls. Chests hold what the
+  game's village chests hold, beds work, and villagers take up the trades whose
+  benches they find, so a world can be played in survival. Each building has one door
   (more where entrances are mapped), in the wall nearest a street.
+- Railway tracks can be ridden by minecart: rails bend and climb with the track, a
+  driven piece every 26 blocks keeps a cart going, and a cart waits at each station.
+  Points are not built, so at a junction a cart takes the track its rail happens to
+  join.
 - Which crop grows in which field is chance; that there are fields of about that size
   is not.
 - Roofs follow the mapped shape (gabled, hipped, pyramidal, dome, lean-to and more)

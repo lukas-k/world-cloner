@@ -6,6 +6,7 @@ import { type Bbox, gridSize, type Scale } from '../lib/geo';
 import { assemble } from './assemble';
 import { assignBiomes } from './biome';
 import { decorateFacades } from './facade';
+import { furnishInteriors } from './interior';
 import { BLOCKS, WATER } from './blocks';
 import { placeBuildings, placeDoors, tallestBuilding } from './buildings';
 import { VERSION_NAME } from './chunk';
@@ -17,7 +18,7 @@ import type { Num } from './nbt';
 import { parseOverture, parsePlaces } from './overture';
 import { NO_WATER, WorldModel } from './model';
 import { furnishStreets } from './street';
-import { buildBridges, layRails, levelPiers, placeStreetFurniture, raiseBarriers } from './structures';
+import { buildBridges, layRails, levelPiers, parkCarts, placeStreetFurniture, raiseBarriers } from './structures';
 import { applyCanopy, applyHeights, applyLandcover, despike, fillDefaultSurface, fitVertical, levelRoads, paintSurface, shapeWater, smooth } from './terrain';
 import { parseTiles, type RawTile } from './tiles';
 import { plantTrees, scatterDecor } from './vegetation';
@@ -145,8 +146,13 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   raiseBarriers(m, features.barriers);
   placeStreetFurniture(m, features.lines, features.lamps ?? [], features.benches ?? []);
   const street = furnishStreets(m, features, inputs.places ? parsePlaces(inputs.places, grid) : []);
+  furnishInteriors(m);
   decorateFacades(m);
   layRails(m, features.lines);
+  parkCarts(
+    m,
+    (features.props ?? []).filter((p) => p.kind === 'station'),
+  );
   const trees = plantTrees(m, features, latitude);
 
   const assembled = assemble(m, (done, total) => progress('Placing blocks', 0.2 + 0.7 * (done / total)));

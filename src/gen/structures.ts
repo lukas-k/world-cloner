@@ -443,15 +443,71 @@ export function placeStreetFurniture(m: WorldModel, lines: LineFeature[], lamps:
   }
 }
 
-/** Rails down the middle of every stretch of track bed. */
+/**
+ * Rails down the middle of every stretch of track bed, laid so that a cart can
+ * ride them: each piece shaped to its neighbours round bends and up slopes,
+ * and a driven piece every so often to keep the cart going.
+ */
 export function layRails(m: WorldModel, lines: LineFeature[]) {
   if (m.scale > 2) return;
+  const { w, h, surf, ground, decor, bld } = m;
+  const NAME = ['north', 'east', 'south', 'west'];
+  const STEP: [number, number][] = [
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+  ];
   for (const l of lines) {
     if (l.cls !== S.RAIL) continue;
-    walk(l.pts, m.w, m.h, (x, z, _along, eastWest) => {
-      const i = z * m.w + x;
-      if (m.surf[i] === S.RAIL) m.decor[i] = eastWest ? B.RAIL_EW : B.RAIL_NS;
+    const path: number[] = [];
+    walkJoined(l.pts, w, h, (x, z) => {
+      const i = z * w + x;
+      if (path[path.length - 1] !== i && surf[i] === S.RAIL && bld[i] === 0) path.push(i);
     });
+    for (let k = 0; k < path.length; k++) {
+      const i = path[k];
+      /** The side on which the piece before or after lies, or -1 if the track breaks there. */
+      const towards = (j: number | undefined) => (j === undefined ? -1 : STEP.findIndex(([dx, dz]) => j === i + dz * w + dx));
+      const back = towards(path[k - 1]);
+      const on = towards(path[k + 1]);
+      let shape: string;
+      if (on >= 0 && ground[path[k + 1]] === ground[i] + 1) shape = `ascending_${NAME[on]}`;
+      else if (back >= 0 && ground[path[k - 1]] === ground[i] + 1) shape = `ascending_${NAME[back]}`;
+      else if (back >= 0 && on >= 0 && (back + 2) % 4 !== on) {
+        // A bend joins two sides that are not opposite; it is named south or north first, then east or west.
+        const sides = [back, on];
+        shape = `${sides.includes(0) ? 'north' : 'south'}_${sides.includes(1) ? 'east' : 'west'}`;
+      } else {
+        const side = on >= 0 ? on : back;
+        shape = side === 1 || side === 3 ? 'east_west' : 'north_south';
+      }
+      const driven = k % 26 === 13 && (shape === 'east_west' || shape === 'north_south');
+      decor[i] = driven ? B.POWERED_RAILS[shape] : (B.RAILS[shape] ?? B.RAIL_NS);
+      // A driven piece needs power: a block of redstone in the bed under it.
+      if (driven) m.setVoxel(i % w, ground[i], (i / w) | 0, B.REDSTONE_BLOCK);
+    }
+  }
+}
+
+/** A cart or two on the track at each station, ready to ride. */
+export function parkCarts(m: WorldModel, stations: { x: number; z: number }[]) {
+  const { w, h, ground, decor } = m;
+  for (const s of stations) {
+    let best = -1;
+    let nearest = 18 * 18;
+    for (let dz = -18; dz <= 18; dz++) {
+      for (let dx = -18; dx <= 18; dx++) {
+        const x = Math.floor(s.x) + dx;
+        const z = Math.floor(s.z) + dz;
+        if (x < 0 || z < 0 || x >= w || z >= h || dx * dx + dz * dz >= nearest) continue;
+        const name = B.BLOCKS[decor[z * w + x]].name;
+        if (name !== 'minecraft:rail') continue;
+        nearest = dx * dx + dz * dz;
+        best = z * w + x;
+      }
+    }
+    if (best >= 0) m.addEntity('minecraft:minecart', (best % w) + 0.5, ground[best] + 1.1, ((best / w) | 0) + 0.5);
   }
 }
 

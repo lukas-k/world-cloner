@@ -316,6 +316,69 @@ export const AWNINGS = (
   ] as [string, number][]
 ).map(([name, color]) => def(`${name}_slab`, color, { type: 'top', waterlogged: 'false' }));
 
+// Indoors.
+/** A block in its four turnings: facing north, east, south, west. */
+function faced(name: string, color: number, extra: Record<string, string> = {}): number[] {
+  return ['north', 'east', 'south', 'west'].map((facing) => def(name, color, { facing, ...extra }));
+}
+/** A lamp let into the ceiling, and light with no lamp to it for rooms under a roof that should not show one from above. */
+export const CEILING_LAMP = def('ochre_froglight', 0xf5e9b5, { axis: 'y' });
+export const LIGHT = def('light', 0x000000, { level: '15', waterlogged: 'false' });
+export const CRAFTING_TABLE = def('crafting_table', 0x7a5a32);
+export const BOOKSHELF = def('bookshelf', 0x6b5231);
+export const CHEST = faced('chest', 0x8f6b2a, { type: 'single', waterlogged: 'false' });
+export const FURNACE = faced('furnace', 0x6e6e6e, { lit: 'false' });
+export const SMOKER = faced('smoker', 0x5a5248, { lit: 'false' });
+export const BLAST_FURNACE = faced('blast_furnace', 0x505054, { lit: 'false' });
+export const BARREL = def('barrel', 0x7a5a32, { facing: 'up', open: 'false' });
+export const LECTERN = faced('lectern', 0xa5864f, { has_book: 'false', powered: 'false' });
+export const LOOM = faced('loom', 0x8f7748);
+export const GRINDSTONE = faced('grindstone', 0x8a8a8a, { face: 'floor' });
+export const STONECUTTER = faced('stonecutter', 0x7d7d7d);
+export const ANVIL = faced('anvil', 0x444444);
+export const BREWING_STAND = def('brewing_stand', 0x7a6a4a, { has_bottle_0: 'true', has_bottle_1: 'false', has_bottle_2: 'true' });
+export const CARTOGRAPHY_TABLE = def('cartography_table', 0x6b5231);
+export const FLETCHING_TABLE = def('fletching_table', 0xc0af79);
+export const SMITHING_TABLE = def('smithing_table', 0x3a3a44);
+export const JUKEBOX = def('jukebox', 0x6b4a32, { has_record: 'false' });
+export const HAY_BLOCK = def('hay_block', 0xb5970c, { axis: 'y' });
+export const MELON = def('melon', 0x6f9124);
+export const PUMPKIN = def('pumpkin', 0xc67617);
+export const CAKE = def('cake', 0xf0e0d0, { bites: '0' });
+export const BELL = def('bell', 0xd9b23b, { attachment: 'floor', facing: 'north', powered: 'false' });
+export const POTTED_PLANTS = ['potted_fern', 'potted_poppy', 'potted_dandelion', 'potted_azure_bluet', 'potted_cactus', 'potted_bamboo'].map((name) => def(name, 0x5f8f42));
+export const CARPETS = ['red', 'light_gray', 'blue', 'green', 'brown', 'cyan'].map((colour) => def(`${colour}_carpet`, 0x888888));
+/** A bed as [head, foot] for each way it can lie; the way is from its foot to its head. */
+export const BEDS = ['white', 'red', 'light_blue', 'yellow', 'green'].map((colour) => ({
+  head: faced(`${colour}_bed`, 0xcccccc, { part: 'head', occupied: 'false' }),
+  foot: faced(`${colour}_bed`, 0xcccccc, { part: 'foot', occupied: 'false' }),
+}));
+export const GOLD = GOLD_BLOCK;
+/** Blocks that need data of their own in the world file to work or even to show. */
+export const BLOCK_ENTITY_OF = new Map<number, string>([
+  ...CHEST.map((id): [number, string] => [id, 'minecraft:chest']),
+  ...FURNACE.map((id): [number, string] => [id, 'minecraft:furnace']),
+  ...SMOKER.map((id): [number, string] => [id, 'minecraft:smoker']),
+  ...BLAST_FURNACE.map((id): [number, string] => [id, 'minecraft:blast_furnace']),
+  [BARREL, 'minecraft:barrel'],
+  ...LECTERN.map((id): [number, string] => [id, 'minecraft:lectern']),
+  [BREWING_STAND, 'minecraft:brewing_stand'],
+  [JUKEBOX, 'minecraft:jukebox'],
+  [BELL, 'minecraft:bell'],
+  ...BEDS.flatMap((bed) => [...bed.head, ...bed.foot].map((id): [number, string] => [id, 'minecraft:bed'])),
+]);
+// Rails a cart can ride: straight, turning, climbing, and driven.
+export const RAILS: Record<string, number> = Object.fromEntries(
+  ['north_south', 'east_west', 'ascending_east', 'ascending_west', 'ascending_north', 'ascending_south', 'south_east', 'south_west', 'north_west', 'north_east'].map((shape) => [
+    shape,
+    shape === 'north_south' ? RAIL_NS : shape === 'east_west' ? RAIL_EW : def('rail', 0x6f6a60, { shape, waterlogged: 'false' }),
+  ]),
+);
+export const POWERED_RAILS: Record<string, number> = Object.fromEntries(
+  ['north_south', 'east_west'].map((shape) => [shape, def('powered_rail', 0x9a7a2a, { shape, powered: 'true', waterlogged: 'false' })]),
+);
+export const REDSTONE_BLOCK = def('redstone_block', 0xa81a0a);
+
 export const LANTERN = def('lantern', 0xf2c15a, { hanging: 'false', waterlogged: 'false' });
 
 export const BLOCKS: readonly BlockDef[] = defs;

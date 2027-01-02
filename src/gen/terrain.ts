@@ -335,7 +335,8 @@ export function levelRoads(m: WorldModel, lines: LineFeature[], fit: VerticalFit
   const halves = new Int16Array(n);
   const heights: number[] = [];
   for (const l of lines) {
-    if ((l.cls !== S.ROAD && l.cls !== S.PAVING) || l.width < 3) continue;
+    const rail = l.cls === S.RAIL;
+    if ((l.cls !== S.ROAD && l.cls !== S.PAVING && !rail) || (l.width < 3 && !rail)) continue;
     // Heights along the middle of the road, evened out over a few cells.
     heights.length = 0;
     drawLine(l.pts, 1, w, h, (x, z, along) => {
@@ -358,13 +359,14 @@ export function levelRoads(m: WorldModel, lines: LineFeature[], fit: VerticalFit
         sum += heights[j];
         count++;
       }
-      return Math.round((sum / count) * 2);
+      // A track bed climbs by whole blocks, which is what rails can follow.
+      return rail ? Math.round(sum / count) * 2 : Math.round((sum / count) * 2);
     });
     const band = l.width + 2 * sidewalkWidth(l, scale);
     drawLine(l.pts, band, w, h, (x, z, along) => {
       const i = z * w + x;
       const cls = surf[i];
-      if (cls !== S.ROAD && cls !== S.PAVING) return;
+      if (rail ? cls !== S.RAIL : cls !== S.ROAD && cls !== S.PAVING) return;
       const target = even[Math.min(even.length - 1, Math.max(0, Math.round(along)))];
       // Not across a cliff: where the land falls away faster than that, the road keeps to it.
       if (Math.abs(target / 2 - real(i)) > 3) return;
