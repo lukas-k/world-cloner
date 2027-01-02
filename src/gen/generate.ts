@@ -5,6 +5,7 @@ import { strToU8, zipSync, type Zippable } from 'fflate';
 import { type Bbox, expandBbox, gridSize, type Scale } from '../lib/geo';
 import { type Detection, mergeDetections } from './mapillary';
 import { facadeColours, type StreetPhoto } from './photos';
+import { mergeRegisterTrees, type RegisterTree } from './registers';
 import { rasterRoofs, type RoofModel } from './roofs3d';
 import { applyMeasuredHeights, type MeasuredHeight } from './swiss';
 import { findLandmarks, type Guide, GUIDE_PACK, type GuideInfo, guideMaps, guidePack, lookAngle, placeGuide } from './guide';
@@ -58,6 +59,8 @@ export interface GenerateInputs {
   /** Overture's places tiles: shops and the like, used where the map has none nearby. */
   places?: RawTile[] | null;
   /** Tree heights measured from above, in metres: where each tree stands and how tall it is. */
+  /** The trees a city has on its books, where it publishes them. */
+  registerTrees?: { trees: RegisterTree[]; credit: string } | null;
   /** Street furniture detected in street photographs (Mapillary), where the builder gave a token for it. */
   detections?: Detection[] | null;
   /** Street photographs, small, to read the colours of walls from. */
@@ -86,6 +89,8 @@ export interface WorldStats {
   signs: number;
   cars: number;
   shops: number;
+  /** Trees that have their kind or their place from the city's register of trees. */
+  listedTrees: number;
   /** Benches, lamps, hydrants and the like that cameras saw and nobody had mapped. */
   detected: number;
   /** Buildings whose wall colour was read from street photographs. */
@@ -171,6 +176,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       features.bridges.push(...around.bridges.filter((l) => beyond(l.pts)));
     }
   }
+  const listedTrees = inputs.registerTrees && inputs.registerTrees.trees.length > 0 && scale <= 2 ? mergeRegisterTrees(features, inputs.registerTrees.trees, grid) : 0;
   const detected = inputs.detections && inputs.detections.length > 0 && scale <= 2 ? mergeDetections(features, inputs.detections, grid) : 0;
   // Overture's buildings stand in for the coarse ones of the map tiles, and beside OpenStreetMap's they fill gaps.
   let known = scale <= 2 && inputs.overture ? parseOverture(inputs.overture, grid) : [];
@@ -224,6 +230,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   if (inputs.roofs?.length) sources.push('3DBAG by tudelft3d and 3DGI');
   if (coloured > 0) sources.push('Panoramax photographs');
   if (detected > 0) sources.push('Mapillary detections');
+  if (listedTrees > 0 && inputs.registerTrees) sources.push(`Trees: ${inputs.registerTrees.credit}`);
   if (inputs.heights?.length) sources.push('swisstopo (building heights)');
   sources.push('Mapterhorn, Mapzen terrain');
   const guideInfo: GuideInfo = {
@@ -324,6 +331,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       shops: street.shops,
       coloured,
       detected,
+      listedTrees,
       measured: measured + m.bStyle.reduce((sum, style) => sum + ((style & MEASURED_FLAG) !== 0 ? 1 : 0), 0),
       places: guide ? guideInfo.landmarks.map((place) => place.name) : [],
       roadKm: features.roadMeters / 1000,
@@ -459,6 +467,8 @@ function readme(opts: GenerateOptions, w: number, h: number): string {
     `processed by the ESA WorldCover consortium, CC BY 4.0.`,
     `Measured roofs in the Netherlands: (c) 3DBAG by tudelft3d and 3DGI, CC BY 4.0 (https://docs.3dbag.nl/en/copyright/), cut into blocks.`,
     `Building heights in Switzerland: (c) swisstopo (Federal Office of Topography).`,
+    `Single trees in Berlin (Baumbestand Berlin), Hamburg (Freie und Hansestadt Hamburg, BUKEA), Vienna (Stadt Wien, data.wien.gv.at),`,
+    `Paris (Ville de Paris, ODbL), Amsterdam (Gemeente Amsterdam) and New York (NYC Parks, NYC Open Data): the cities' registers of trees.`,
     `Wall colours of some buildings: read from street photographs by Panoramax contributors (https://panoramax.fr), CC BY-SA 4.0.`,
     `Elevation data: Mapterhorn (https://mapterhorn.com/attribution) where it has laser surveys, else`,
     `Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,

@@ -129,6 +129,11 @@ does not work without it.
   by eye, and only a few dozen buildings of a thousand were seen well enough to say; the
   rest keep the wall usual for the region. Grey is never read from a photograph: glass,
   shade and concrete all look it.
+- In Berlin, Hamburg, Vienna, Paris, Amsterdam and New York every tree the city has on
+  its books stands in the world, of its kind (as near as thirteen kinds of tree come to
+  some two hundred) and, where the register says, its height. Other cities keep such
+  registers too; these six are the ones that can be asked by area from a web page.
+  Elsewhere about one mapped tree in twenty says what it is.
 - Mapillary's detections (benches, street lamps, hydrants, bins, post boxes, bicycle
   stands, traffic lights, utility poles, zebra crossings) are added where nobody mapped
   the thing, for visitors who paste their own Mapillary access token; Mapillary gives

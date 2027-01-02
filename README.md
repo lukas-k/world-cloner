@@ -129,6 +129,10 @@ Each script says at its top how to call it.
   swissBUILDINGS3D 3.0
 - Wall colours of some buildings: read from street photographs by [Panoramax](https://panoramax.fr)
   contributors (CC BY-SA 4.0 or Licence Ouverte)
+- Single trees, each of its kind, from the registers of six cities: Baumbestand Berlin
+  (dl-de/zero-2-0); Straßenbaumkataster, Freie und Hansestadt Hamburg, BUKEA (dl-de/by-2-0);
+  Baumkataster, Stadt Wien, data.wien.gv.at (CC BY 4.0); Les arbres, Ville de Paris (ODbL);
+  Bomen, Gemeente Amsterdam; Forestry Tree Points, NYC Parks (NYC Open Data)
 - Street furniture nobody mapped, when the visitor gives a token of their own:
   detections by [Mapillary](https://www.mapillary.com)
 - Elevation: [Mapterhorn](https://mapterhorn.com/attribution) (open laser surveys of many

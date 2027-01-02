@@ -174,8 +174,9 @@ export default function App() {
       <a href="https://mapterhorn.com/attribution">Mapterhorn</a> and <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>. Measured
       roofs in the Netherlands: © <a href="https://docs.3dbag.nl/en/copyright/">3DBAG by tudelft3d and 3DGI</a>; building heights in Switzerland: ©{' '}
       <a href="https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices">swisstopo</a>. Wall colours of some buildings from street photographs by{' '}
-      <a href="https://panoramax.fr">Panoramax</a> contributors; with a token, street furniture detected by <a href="https://www.mapillary.com">Mapillary</a>. Not an official
-      Minecraft product; not approved by or associated with Mojang or Microsoft. <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
+      <a href="https://panoramax.fr">Panoramax</a> contributors; single trees from the registers of Berlin, Hamburg (Freie und Hansestadt Hamburg, BUKEA), Vienna (Stadt Wien,
+      data.wien.gv.at), Paris (Ville de Paris), Amsterdam and New York; with a token, street furniture detected by <a href="https://www.mapillary.com">Mapillary</a>. Not an
+      official Minecraft product; not approved by or associated with Mojang or Microsoft. <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
     </footer>
   );
 
@@ -209,10 +210,11 @@ export default function App() {
               {done.tokenRefused && (
                 <p className="notice">Mapillary gave nothing for the access token, so its street furniture was left out. Check the token; it starts with MLY.</p>
               )}
-              {(done.result.stats.measured > 0 || done.result.stats.coloured > 0 || done.result.stats.detected > 0) && (
+              {(done.result.stats.measured > 0 || done.result.stats.coloured > 0 || done.result.stats.detected > 0 || done.result.stats.listedTrees > 0) && (
                 <p className="facts">
                   {done.result.stats.measured > 0 && <>{number(done.result.stats.measured)} buildings have the height or roof measured for them from the air. </>}
                   {done.result.stats.coloured > 0 && <>{number(done.result.stats.coloured)} have walls as street photographs show them. </>}
+                  {done.result.stats.listedTrees > 0 && <>{number(done.result.stats.listedTrees)} trees are the ones in the city's register, each of its kind. </>}
                   {done.result.stats.detected > 0 && <>{number(done.result.stats.detected)} benches, lamps and other street furniture were added from Mapillary.</>}
                 </p>
               )}

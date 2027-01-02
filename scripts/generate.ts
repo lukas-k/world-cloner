@@ -3,6 +3,7 @@
 // Writes <outDir>/<name>.zip, the unpacked world folder and a preview PNG.
 import sharp from 'sharp';
 import { type DecodeImage, fetchPhotos, type StreetPhoto } from '../src/gen/photos';
+import { fetchRegisterTrees } from '../src/gen/registers';
 import { fetchRoofs, type RoofModel } from '../src/gen/roofs3d';
 import { fetchSwissHeights, type MeasuredHeight } from '../src/gen/swiss';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -160,6 +161,16 @@ const photos =
       })
     : null;
 if (photos) console.log(`street photographs: ${photos.length}`);
+// TREES=0 leaves out the city's register of trees.
+type Listed = Awaited<ReturnType<typeof fetchRegisterTrees>>;
+const registerTrees =
+  scale <= 2 && process.env.TREES !== '0'
+    ? await cached<Listed>('register.json', () => fetchRegisterTrees(bbox), ...json<Listed>()).catch((err) => {
+        console.warn(`Tree register failed: ${err.message}`);
+        return null;
+      })
+    : null;
+if (registerTrees) console.log(`trees in the register: ${registerTrees.trees.length}`);
 // Round the area, roads and water come from the tiles even when the detailed map answered.
 const tiles = osm && ring === 0 ? null : tilesLoaded;
 console.log(`elevation: ${elevation.fine ? 'laser surveys (Mapterhorn)' : 'world-wide tiles'}`);
@@ -168,7 +179,7 @@ lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.lengt
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
 const result = generateWorld(
   { bbox, scale, name, gameMode, ring },
-  { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, photos, places },
+  { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, photos, registerTrees, places },
 );
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
