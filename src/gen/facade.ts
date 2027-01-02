@@ -4,7 +4,7 @@
 // roof, shutters, balconies, chimneys and dormers. All of it is set into the
 // cells just outside the wall, or onto the roof.
 import * as B from './blocks';
-import { PITCHED_FLAG, ROOF_SHAPE, roofAt, STYLE } from './buildings';
+import { MEASURED_FLAG, PITCHED_FLAG, ROOF_SHAPE, roofAt, STYLE } from './buildings';
 import { hasCornice, trait } from './look';
 import { NO_WINDOW, SHOP_FRONT, WALL, type WorldModel } from './model';
 import { hash2 } from './raster';
@@ -66,7 +66,15 @@ export function decorateFacades(m: WorldModel) {
           }
         }
         // Dormers: a window standing up out of the second course of a steep roof, every few cells along it.
-        if (set && level === 1 && shape >= ROOF_SHAPE.NORTH && shape <= ROOF_SHAPE.WEST && top - base >= 6 && roll(b, 4) < trait(look, 'dormers')) {
+        if (
+          (m.bStyle[b] & MEASURED_FLAG) === 0 &&
+          set &&
+          level === 1 &&
+          shape >= ROOF_SHAPE.NORTH &&
+          shape <= ROOF_SHAPE.WEST &&
+          top - base >= 6 &&
+          roll(b, 4) < trait(look, 'dormers')
+        ) {
           const [dx, dz] = SIDES[shape - 1];
           const along = dx === 0 ? x : z;
           const same = (cx: number, cz: number) => cx >= 0 && cz >= 0 && cx < w && cz < h && bld[cz * w + cx] === tag && roofAt(m, cz * w + cx).level === 1;

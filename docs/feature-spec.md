@@ -115,6 +115,13 @@ does not work without it.
   join.
 - Which crop grows in which field is chance; that there are fields of about that size
   is not.
+- In the Netherlands roofs are not guessed: every building takes the roof faces of the
+  national 3D register (3DBAG, from the laser survey), so ridges, lean-tos, dormers and
+  the steps of a block of several heights are where they are. Areas of more than 2,500
+  buildings keep guessed roofs (the download would be too large), as does the land round
+  the area. In the parts of Switzerland covered by swissBUILDINGS3D 3.0 (Bern, Zurich,
+  Lucerne, the Bernese Oberland; not yet Geneva, Valais) buildings take their measured
+  height and roof height; the shape of the roof is still the mapped or the usual one.
 - Roofs follow the mapped shape (gabled, hipped, pyramidal, dome, lean-to and more)
   and height. Where no shape is mapped, houses get a gabled roof with the ridge along
   their length. Walls at an angle to the grid are stepped; that is what blocks do.

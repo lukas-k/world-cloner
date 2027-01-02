@@ -12,6 +12,8 @@ export const STYLE = { SOLID: 0, HOUSE: 1, OFFICE: 2, COMPACT: 3, CURTAIN: 4, CA
 export const PITCHED_FLAG = 16;
 /** Under a pitched roof the end walls carry on up to it (gables); without, the roofing itself closes the gap. */
 const GABLE_FLAG = 32;
+/** The roof is the measured one: nothing is to be added to it by guesswork. */
+export const MEASURED_FLAG = 64;
 
 const INDUSTRIAL_WALLS = [B.LIGHT_GRAY_CONCRETE, B.STONE, B.WHITE_CONCRETE, B.BRICKS, B.ANDESITE];
 const CIVIC_WALLS = [B.STONE_BRICKS, B.SMOOTH_SANDSTONE, B.BRICKS, B.WHITE_CONCRETE];
@@ -430,6 +432,10 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
     }
   }
 
+  // Measured from the air, where a country publishes that: the height and the roof as they are.
+  const measured = m.roofM ? measuredRoof(m, tag, plot) : null;
+  if (measured) heightM = measured.topM;
+
   // From the ground to the top, in blocks; a tagged height counts the roof, the rest are walls only.
   const minBlocks = scale === 1 ? 3 : 2;
   const liftBlocks = Math.round(lift / scale);
@@ -437,7 +443,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   let roofIncluded = false;
   if (heightM > 0) {
     totalBlocks = Math.round(heightM / scale);
-    roofIncluded = plot.heightM > 0 && f !== null;
+    roofIncluded = (plot.heightM > 0 && f !== null) || measured !== null;
   } else if (levels > 0) {
     totalBlocks = Math.round((levels * 3 + (kind === 'house' || plot.part ? 0 : 1)) / scale);
   } else {
@@ -449,7 +455,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
 
   const look = m.look;
   const tower = shared.tallestM >= TOWER_M && areaM2 >= 150;
-  let shape = f?.roofShape;
+  let shape: number | undefined = measured ? (measured.surface ? ROOF.GABLED : ROOF.FLAT) : f?.roofShape;
   const mapped = shape !== undefined;
   if (shape === undefined) {
     const block = kind === 'commercial' || kind === 'apartments';
@@ -472,6 +478,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   if (shape !== ROOF.FLAT) {
     const roof = shapeRoof(m, tag, plot, outline, shape, {
       heightBlocks: Math.round((f?.roofHeightM ?? 0) / scale),
+      surface: measured?.surface ?? undefined,
       steep: kind === 'religious' || kind === 'monument',
       shallow: look.shallow && !mapped && kind !== 'religious' && kind !== 'monument',
       across: !!f?.roofAcross,
@@ -530,7 +537,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   const roofs =
     kind === 'greenhouse'
       ? [B.GLASS]
-      : shape === ROOF.FLAT
+      : shape === ROOF.FLAT || measured?.level
         ? FLAT_ROOFS
         : shape === ROOF.DOME || shape === ROOF.ONION
           ? DOME_ROOFS
@@ -560,7 +567,7 @@ function raise(m: WorldModel, tag: number, plot: Plot, base: number, shared: Sha
   m.bWall.push(wall);
   m.bRoof.push(roof);
   m.bGlass.push(glass);
-  m.bStyle.push(style | (rise > 0 ? PITCHED_FLAG : 0) | (gable ? GABLE_FLAG : 0));
+  m.bStyle.push(style | (rise > 0 ? PITCHED_FLAG : 0) | (gable ? GABLE_FLAG : 0) | (measured ? MEASURED_FLAG : 0));
   m.bPlinth.push(plinth === wall ? 0 : plinth);
   // A course of stone under the walls of a house, where that is how they are built.
   const feet = footings(look);
@@ -598,6 +605,81 @@ interface RoofOptions {
   direction: number | undefined;
   /** The most the roof may rise, where the height of the whole building is fixed. */
   limit: number;
+  /** The roof as measured, in blocks above the eaves for every cell of the plot's box: taken as it is. */
+  surface?: Float32Array;
+}
+
+/**
+ * What the measured roofs say about one building: how tall it is, and, unless
+ * the roof is flat, its surface. Null where too little of it was measured.
+ */
+function measuredRoof(m: WorldModel, tag: number, plot: Plot): { topM: number; surface: Float32Array | null; level: boolean } | null {
+  const field = m.roofM!;
+  const { w, bld, scale } = m;
+  const { x0, x1, z0, z1 } = plot;
+  const bw = x1 - x0 + 1;
+  const bh = z1 - z0 + 1;
+  const values: number[] = [];
+  let cells = 0;
+  for (let z = z0; z <= z1; z++) {
+    for (let x = x0; x <= x1; x++) {
+      const i = z * w + x;
+      if (bld[i] !== tag) continue;
+      cells++;
+      if (field[i] > 0) values.push(field[i]);
+    }
+  }
+  if (values.length < 4 || values.length < cells * 0.6) return null;
+  values.sort((a, b) => a - b);
+  const at = (share: number) => values[Math.min(values.length - 1, Math.floor(values.length * share))];
+  // A flat roof, give or take its gravel and its lift housing: one height, the usual one.
+  if (at(0.9) - at(0.1) < Math.max(1.5, scale)) return { topM: at(0.5), surface: null, level: true };
+  const eaves = at(0.06);
+  const surface = new Float32Array(bw * bh).fill(-1);
+  for (let z = z0; z <= z1; z++) {
+    for (let x = x0; x <= x1; x++) {
+      const i = z * w + x;
+      if (bld[i] === tag && field[i] > 0) surface[(z - z0) * bw + x - x0] = Math.max(0, field[i] - eaves) / scale + 0.5;
+    }
+  }
+  // Cells the survey missed take after their neighbours.
+  for (let pass = 0; pass < 6; pass++) {
+    let open = 0;
+    const next = surface.slice();
+    for (let z = 0; z < bh; z++) {
+      for (let x = 0; x < bw; x++) {
+        const c = z * bw + x;
+        if (surface[c] >= 0 || bld[(z + z0) * w + x + x0] !== tag) continue;
+        let sum = 0;
+        let count = 0;
+        if (x > 0 && surface[c - 1] >= 0) ((sum += surface[c - 1]), count++);
+        if (x < bw - 1 && surface[c + 1] >= 0) ((sum += surface[c + 1]), count++);
+        if (z > 0 && surface[c - bw] >= 0) ((sum += surface[c - bw]), count++);
+        if (z < bh - 1 && surface[c + bw] >= 0) ((sum += surface[c + bw]), count++);
+        if (count > 0) next[c] = sum / count;
+        else open++;
+      }
+    }
+    surface.set(next);
+    if (open === 0) break;
+  }
+  // Flat roofs at several heights are still flat roofs, and are covered like them, not tiled.
+  let flat = 0;
+  let sloping = 0;
+  for (let z = 0; z < bh; z++) {
+    for (let x = 0; x < bw - 1; x++) {
+      const c = z * bw + x;
+      if (surface[c] < 0 || surface[c + 1] < 0) continue;
+      const step = Math.abs(surface[c + 1] - surface[c]);
+      const stepZ = z < bh - 1 && surface[c + bw] >= 0 ? Math.abs(surface[c + bw] - surface[c]) : 0;
+      // A step of storeys is a wall between two roofs, and says nothing about either.
+      if (step > 2.5 || stepZ > 2.5) continue;
+      if (Math.max(step, stepZ) < 0.12) flat++;
+      else sloping++;
+    }
+  }
+  for (let c = 0; c < surface.length; c++) if (surface[c] < 0) surface[c] = 0.5;
+  return { topM: values[values.length - 1], surface, level: flat > sloping * 1.5 };
 }
 
 /**
@@ -634,11 +716,13 @@ function shapeRoof(m: WorldModel, tag: number, plot: Plot, outline: Outline | nu
   if (deepest <= 0) deepest = 0.5;
 
   const steepLimit = scale === 1 ? 6 : 3;
-  const surface = new Float32Array(size);
+  const surface = o.surface ?? new Float32Array(size);
   const gabled = shape === ROOF.GABLED || shape === ROOF.GAMBREL || shape === ROOF.HALF_HIPPED;
   const sloped = gabled || shape === ROOF.ROUND || shape === ROOF.SKILLION;
 
-  if (sloped) {
+  if (o.surface) {
+    // Measured: nothing to work out.
+  } else if (sloped) {
     // Looking along the building's two axes: u along its length, v across.
     const ux = outline ? Math.cos(outline.axis) : 1;
     const uz = outline ? Math.sin(outline.axis) : 0;
@@ -903,7 +987,7 @@ function shapeRoof(m: WorldModel, tag: number, plot: Plot, outline: Outline | nu
       roofH[(z + z0) * w + x + x0] = l | (shaped << ROOF_SHAPE_SHIFT);
     }
   }
-  return { rise, gable: sloped };
+  return { rise, gable: sloped || !!o.surface };
 }
 
 /** Distance from each cell's middle to the edge of the footprint, going by the cells alone. */
@@ -1069,6 +1153,8 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
 
   const level = pitched ? m.roofH[i] & ROOF_LEVEL_MASK : 0;
   const roofY = top + 1 + level;
+  // Under a measured roof the walls and floors go as high as the roof is over each cell: a tower on a low hall keeps its windows.
+  const wallTop = (styleBits & MEASURED_FLAG) !== 0 ? top + level : top;
   const roofBlock = () => {
     const shape = m.roofH[i] >> ROOF_SHAPE_SHIFT;
     const set = ROOF_BY_BLOCK.get(roof);
@@ -1085,14 +1171,14 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
     const glass = m.bGlass[b];
     const plinth = m.bPlinth[b];
     const foot = m.bFoot[b];
-    const storeys = top - base;
+    const storeys = wallTop - base;
     const u = m.wallU[i];
     const blank = u === NO_WINDOW;
     const join = m.wallJoin[i];
     const shop = (join & SHOP_FRONT) !== 0;
     // Panes rather than blocks of glass: they sit back in the wall, which gives a front its depth.
     const paned = style === STYLE.CURTAIN || style === STYLE.GLASS ? glass : (B.PANE_OF.get(glass)?.[join & 15] ?? glass);
-    for (let y = from; y <= top; y++) {
+    for (let y = from; y <= wallTop; y++) {
       const k = y - base;
       let window = false;
       if (style === STYLE.GLASS) {
@@ -1131,8 +1217,8 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
   if (!isWall && m.scale === 1 && (style === STYLE.HOUSE || style === STYLE.OFFICE || style === STYLE.CURTAIN)) {
     // Floors inside, level with the bands of wall between the rows of windows.
     const floor = style === STYLE.HOUSE ? B.OAK_PLANKS : B.SMOOTH_STONE;
-    const storeys = top - base;
-    for (let y = from + 1; y <= top; y++) {
+    const storeys = wallTop - base;
+    for (let y = from + 1; y <= wallTop; y++) {
       const k = y - base;
       const slab = style === STYLE.CURTAIN ? k % 4 === 0 : k % 3 === 0;
       // Where the stairs come up, the floor is open; the attic has no stairs and is closed.
@@ -1144,7 +1230,7 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
     if (isWall && style !== STYLE.CANOPY) {
       // Gable ends: the wall carries on up to the underside of the roof.
       const filling = (styleBits & GABLE_FLAG) !== 0 ? wall : roof;
-      for (let fill = top + 1; fill < roofY; fill++) put(fill, filling);
+      for (let fill = wallTop + 1; fill < roofY; fill++) put(fill, filling);
     } else if (level > 0) {
       // Where the roof drops by more than its own thickness to the next cell, close the gap.
       // A slab only reaches half way up its level, so the filling starts beside it, not above it.
@@ -1157,7 +1243,9 @@ export function writeBuildingColumn(m: WorldModel, x: number, z: number, put: (y
         if (start < from) from = start;
       }
       if (isWall && level > 2) from = Math.min(from, level - 2);
-      for (let fill = top + 1 + from; fill < roofY; fill++) put(fill, roof);
+      // A measured roof that drops by storeys is two buildings' worth of walls, not one tall roof.
+      const stepped = (styleBits & MEASURED_FLAG) !== 0 && level - from > 3;
+      for (let fill = top + 1 + from; fill < roofY; fill++) put(fill, stepped ? wall : roof);
     }
     put(roofY, roofBlock());
     return roofY;

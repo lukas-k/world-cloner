@@ -1,6 +1,8 @@
 // Generate a world from the command line, the same way the web app does.
 //   npm run generate -- <west,south,east,north> [scale=1] [outDir=out] [name]
 // Writes <outDir>/<name>.zip, the unpacked world folder and a preview PNG.
+import { fetchRoofs, type RoofModel } from '../src/gen/roofs3d';
+import { fetchSwissHeights, type MeasuredHeight } from '../src/gen/swiss';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { encode } from 'fast-png';
@@ -110,6 +112,32 @@ const places =
         return null;
       })
     : null;
+// ROOFS=0 leaves out the measured roofs (the Netherlands).
+const roofs =
+  scale <= 2 && process.env.ROOFS !== '0'
+    ? await cached<RoofModel[] | null>(
+        'roofs.json',
+        () => fetchRoofs(bbox),
+        (value) => strToU8(JSON.stringify(value && value.map((r) => ({ groundM: r.groundM, faces: r.faces.map((f) => Array.from(f)) })))),
+        (bytes) =>
+          (JSON.parse(strFromU8(bytes)) as { groundM: number; faces: number[][] }[] | null)?.map((r) => ({
+            groundM: r.groundM,
+            faces: r.faces.map((f) => Float64Array.from(f)),
+          })) ?? null,
+      ).catch((err) => {
+        console.warn(`Measured roofs failed: ${err.message}`);
+        return null;
+      })
+    : null;
+if (roofs) console.log(`measured roofs: ${roofs.length}`);
+const heights =
+  scale <= 2 && process.env.ROOFS !== '0'
+    ? await cached<MeasuredHeight[] | null>('heights.json', () => fetchSwissHeights(bbox), ...json<MeasuredHeight[] | null>()).catch((err) => {
+        console.warn(`Measured heights failed: ${err.message}`);
+        return null;
+      })
+    : null;
+if (heights) console.log(`measured heights: ${heights.length}`);
 // Round the area, roads and water come from the tiles even when the detailed map answered.
 const tiles = osm && ring === 0 ? null : tilesLoaded;
 console.log(`elevation: ${elevation.fine ? 'laser surveys (Mapterhorn)' : 'world-wide tiles'}`);
@@ -118,7 +146,7 @@ lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.lengt
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
 const result = generateWorld(
   { bbox, scale, name, gameMode, ring },
-  { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, places },
+  { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, places },
 );
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);

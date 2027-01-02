@@ -59,6 +59,8 @@ export class WorldModel {
   canopy: Uint8Array | null = null;
   /** Height of the trees over each cell in metres, 0 for none; null when there is no such data. */
   treeHeight: Uint8Array | null = null;
+  /** Height of the roof above its building's ground, in metres, where roofs were measured; 0 elsewhere. */
+  roofM: Float32Array | null = null;
   /** Biome of each column, as an index into biome.BIOMES. */
   biome: Uint8Array;
   /**

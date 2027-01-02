@@ -3,6 +3,8 @@
 import { encode as encodePng } from 'fast-png';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { type Bbox, expandBbox, gridSize, type Scale } from '../lib/geo';
+import { rasterRoofs, type RoofModel } from './roofs3d';
+import { applyMeasuredHeights, type MeasuredHeight } from './swiss';
 import { findLandmarks, type Guide, GUIDE_PACK, type GuideInfo, guideMaps, guidePack, lookAngle, placeGuide } from './guide';
 import { assemble } from './assemble';
 import { assignBiomes } from './biome';
@@ -10,7 +12,7 @@ import { decorateFacades } from './facade';
 import { growBanks, layGardens } from './garden';
 import { furnishInteriors } from './interior';
 import { BLOCKS, WATER } from './blocks';
-import { placeBuildings, placeDoors, tallestBuilding } from './buildings';
+import { placeBuildings, placeDoors, tallestBuilding, MEASURED_FLAG } from './buildings';
 import { VERSION_NAME } from './chunk';
 import { type OsmElement, parseOsm, S } from './features';
 import type { GeoGrid, Landcover } from './landcover';
@@ -54,6 +56,10 @@ export interface GenerateInputs {
   /** Overture's places tiles: shops and the like, used where the map has none nearby. */
   places?: RawTile[] | null;
   /** Tree heights measured from above, in metres: where each tree stands and how tall it is. */
+  /** Building heights measured from the air, where the country publishes them without the shapes. */
+  heights?: MeasuredHeight[] | null;
+  /** Roofs measured from the air, where the country publishes them. */
+  roofs?: RoofModel[] | null;
   canopy?: GeoGrid | null;
 }
 
@@ -74,6 +80,8 @@ export interface WorldStats {
   signs: number;
   cars: number;
   shops: number;
+  /** Buildings whose height or roof was measured from the air rather than mapped or guessed. */
+  measured: number;
   /** The places the guide sends the player to, by name. */
   places: string[];
   roadKm: number;
@@ -159,6 +167,11 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     features.buildings = known;
     known = [];
   }
+  let measured = 0;
+  if (inputs.heights && inputs.heights.length > 0 && scale <= 2) {
+    measured += applyMeasuredHeights(features.buildings, inputs.heights, grid);
+    applyMeasuredHeights(known, inputs.heights, grid);
+  }
   paintSurface(m, features, known.length > 0 ? [...features.buildings, ...known] : features.buildings);
   if (inputs.landcover) applyLandcover(m, inputs.landcover, grid, latitude);
   if (inputs.canopy && scale <= 2) applyCanopy(m, inputs.canopy, grid);
@@ -171,6 +184,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   assignBiomes(m, latitude);
 
   progress('Raising buildings', 0.1);
+  if (inputs.roofs && inputs.roofs.length > 0 && scale <= 2) m.roofM = rasterRoofs(inputs.roofs, grid);
   const buildings = scale <= 2 ? placeBuildings(m, features.buildings, known) : 0;
   buildBridges(m, features.bridges, features.bridgeAreas);
   placeDoors(m, features.entrances);
@@ -194,6 +208,8 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   if (inputs.overture) sources.push('Overture Maps');
   if (inputs.landcover) sources.push('ESA WorldCover');
   if (inputs.canopy) sources.push('Meta and WRI tree heights');
+  if (inputs.roofs?.length) sources.push('3DBAG by tudelft3d and 3DGI');
+  if (inputs.heights?.length) sources.push('swisstopo (building heights)');
   sources.push('Mapterhorn, Mapzen terrain');
   const guideInfo: GuideInfo = {
     name: opts.name.trim() || 'World',
@@ -291,6 +307,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       signs: street.signs,
       cars: street.cars,
       shops: street.shops,
+      measured: measured + m.bStyle.reduce((sum, style) => sum + ((style & MEASURED_FLAG) !== 0 ? 1 : 0), 0),
       places: guide ? guideInfo.landmarks.map((place) => place.name) : [],
       roadKm: features.roadMeters / 1000,
       minElevation: fit.minElevation,
@@ -423,6 +440,8 @@ function readme(opts: GenerateOptions, w: number, h: number): string {
     `Tree heights: Meta and World Resources Institute, High Resolution Canopy Height Maps, CC BY 4.0.`,
     `Land cover: (c) ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021)`,
     `processed by the ESA WorldCover consortium, CC BY 4.0.`,
+    `Measured roofs in the Netherlands: (c) 3DBAG by tudelft3d and 3DGI, CC BY 4.0 (https://docs.3dbag.nl/en/copyright/), cut into blocks.`,
+    `Building heights in Switzerland: (c) swisstopo (Federal Office of Topography).`,
     `Elevation data: Mapterhorn (https://mapterhorn.com/attribution) where it has laser surveys, else`,
     `Mapzen terrain tiles, see https://github.com/tilezen/joerd/blob/master/docs/attribution.md`,
     ``,

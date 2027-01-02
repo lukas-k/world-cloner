@@ -32,6 +32,9 @@ may not read directly.
    a small function that passes the needed part on. Tree heights measured from
    above (Meta and WRI, about 1 m) come the same way through `/api/canopy`:
    every peak in them is a tree, planted where it stands and as tall as it is.
+   In the Netherlands every roof is the measured one (3DBAG: each roof face at
+   its own slope and height); in much of Switzerland buildings have their
+   measured eaves and ridge heights (swissBUILDINGS3D).
    All but the detailed OpenStreetMap data are fetched for a strip of 96 to 256
    blocks round the area as well, so that the world does not end at a cliff.
 2. A web worker turns them into a grid of columns: ground height, surface,
@@ -118,6 +121,10 @@ Each script says at its top how to call it.
   modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium (CC BY 4.0)
 - Tree heights: [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/)
   by Meta and the World Resources Institute (CC BY 4.0)
+- Roofs in the Netherlands: © [3DBAG by tudelft3d and 3DGI](https://docs.3dbag.nl/en/copyright/)
+  (CC BY 4.0), cut into blocks
+- Building heights in much of Switzerland: © [swisstopo](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices),
+  swissBUILDINGS3D 3.0
 - Elevation: [Mapterhorn](https://mapterhorn.com/attribution) (open laser surveys of many
   countries) where available, else [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 - Base map and vector tiles: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org)
