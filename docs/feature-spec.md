@@ -96,6 +96,19 @@ does not work without it.
   for a car; beds of flowers and bushes line the walls of some houses; reeds, tall grass
   and water lilies grow at the edge of water outside towns. These are made up: they are
   what a garden or a bank has, not what this one has.
+- Where the player starts stands a guide: a board of maps of the whole area, a book on
+  a lectern, and a chest with the book and a map to carry. The book says where on
+  Earth this is, how large a block is, whose data the world is made of, and lists up
+  to eight places to see, by the names the map gives them: churches, castles, museums,
+  town halls, stations, parks, peaks. Which ones is a rule of thumb (what kind of thing
+  it is, whether it has an encyclopedia article, how large it is), not a judgement.
+  A click on a name takes the player there; reaching a place on foot ticks it off under
+  Advancements. The board, the book and the chest are the only things in a world that
+  are not a picture of the place.
+- The game changed how goals are written three times between 1.21.1 and 26.4. A world
+  carries them in each form, for the versions known to read it (checked in 1.21.1,
+  1.21.5, 1.21.11, 26.1.2, 26.2 and 26.4.1). A newer game that reads none of them
+  opens the world without goals rather than refusing it.
 - Railway tracks can be ridden by minecart: rails bend and climb with the track, a
   driven piece every 26 blocks keeps a cart going, and a cart waits at each station.
   Points are not built, so at a junction a cart takes the track its rail happens to

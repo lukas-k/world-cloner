@@ -10,6 +10,8 @@ export interface LevelOptions {
   /** Which way the player looks at first, in degrees from south through west. */
   spawnAngle?: number;
   lastPlayedMs: number;
+  /** Data packs in the world's `datapacks` folder to switch on, by folder name. */
+  dataPacks?: string[];
 }
 
 /**
@@ -81,8 +83,10 @@ export function buildLevelDat(opts: LevelOptions): Uint8Array {
   w.string(null, 'vanilla');
 
   w.beginCompound('DataPacks');
-  w.beginList('Enabled', TAG.String, 1);
+  const packs = opts.dataPacks ?? [];
+  w.beginList('Enabled', TAG.String, 1 + packs.length);
   w.string(null, 'vanilla');
+  for (const pack of packs) w.string(null, `file/${pack}`);
   w.beginList('Disabled', TAG.String, 0);
   w.endCompound();
 

@@ -184,6 +184,12 @@ export default function App() {
                 )}
                 . You start in the middle of the map{done.result.stats.ring > 0 && <>, with {number(done.result.stats.ring)} blocks of the surrounding land on every side</>}.
               </p>
+              {done.result.stats.places.length > 0 && (
+                <p className="facts">
+                  A book where you start lists what there is to see: {done.result.stats.places.slice(0, 6).join(', ')}
+                  {done.result.stats.places.length > 6 && ' and more'}.
+                </p>
+              )}
               {!done.result.stats.hasMapData && (
                 <p className="notice">The map servers did not answer, so this world has terrain only: no buildings, roads or water. Build it again in a minute to get them.</p>
               )}

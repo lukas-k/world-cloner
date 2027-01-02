@@ -36,6 +36,8 @@ may not read directly.
    blocks round the area as well, so that the world does not end at a cliff.
 2. A web worker turns them into a grid of columns: ground height, surface,
    water level, building, decoration (`src/gen`).
+   Where the player starts it stands a guide: a board of maps drawn from the
+   finished world, a book, and goals for the places the map names (`src/gen/guide.ts`).
 3. The columns are written as Anvil chunks and region files, with a `level.dat`
    whose overworld generates nothing outside the area, and zipped.
 

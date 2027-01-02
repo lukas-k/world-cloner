@@ -115,6 +115,15 @@ export class NbtWriter {
     this.rawString(v);
   }
 
+  byteArray(name: string | null, values: Uint8Array) {
+    this.header(TAG.ByteArray, name);
+    this.ensure(4 + values.length);
+    this.view.setInt32(this.pos, values.length);
+    this.pos += 4;
+    this.buf.set(values, this.pos);
+    this.pos += values.length;
+  }
+
   intArray(name: string | null, values: ArrayLike<number>) {
     this.header(TAG.IntArray, name);
     this.ensure(4 + values.length * 4);

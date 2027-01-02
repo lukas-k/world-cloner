@@ -100,6 +100,9 @@ export class WorldModel {
   /** How ordinary houses look in this part of the world. */
   look: Look = DEFAULT_LOOK;
 
+  /** A spot no tree may stand on or hang over: where the player starts. */
+  clear: { x: number; z: number; r: number } | null = null;
+
   trees: Tree[] = [];
   /** Indices into `trees` per chunk; a tree is listed in every chunk it touches. */
   chunkTrees = new Map<number, number[]>();
@@ -173,6 +176,7 @@ export class WorldModel {
   }
 
   addTree(tree: Tree, radius: number) {
+    if (this.clear && Math.hypot(tree.x - this.clear.x, tree.z - this.clear.z) < this.clear.r + Math.max(2, radius)) return;
     const index = this.trees.length;
     this.trees.push(tree);
     const cx0 = Math.max(0, (tree.x - radius) >> 4);

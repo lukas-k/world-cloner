@@ -44,6 +44,11 @@ export function buildQuery(bbox: Bbox, scale: number): string {
       `way["railway"="platform"]`,
       `way["public_transport"="platform"]`,
       `node["historic"~"^(memorial|monument)$"]`,
+      // Places to send a visitor to, for the guide.
+      `nwr["tourism"~"^(attraction|museum|gallery|viewpoint|zoo|theme_park|aquarium)$"]["name"]`,
+      `way["historic"]["name"]`,
+      `node["natural"="peak"]["name"]`,
+      `nwr["man_made"~"^(tower|lighthouse|windmill)$"]["name"]`,
       `node["leisure"="picnic_table"]`,
       `node["tourism"="information"]`,
       `node["playground"]`,

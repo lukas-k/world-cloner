@@ -3,6 +3,7 @@
 import { encode as encodePng } from 'fast-png';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { type Bbox, expandBbox, gridSize, type Scale } from '../lib/geo';
+import { findLandmarks, type Guide, GUIDE_PACK, type GuideInfo, guideMaps, guidePack, lookAngle, placeGuide } from './guide';
 import { assemble } from './assemble';
 import { assignBiomes } from './biome';
 import { decorateFacades } from './facade';
@@ -73,6 +74,8 @@ export interface WorldStats {
   signs: number;
   cars: number;
   shops: number;
+  /** The places the guide sends the player to, by name. */
+  places: string[];
   roadKm: number;
   minElevation: number;
   maxElevation: number;
@@ -186,14 +189,31 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     m,
     (features.props ?? []).filter((p) => p.kind === 'station'),
   );
+  // Where the player starts, with a board of maps, a book and a list of places to see.
+  const sources = ['OpenStreetMap contributors (ODbL)'];
+  if (inputs.overture) sources.push('Overture Maps');
+  if (inputs.landcover) sources.push('ESA WorldCover');
+  if (inputs.canopy) sources.push('Meta and WRI tree heights');
+  sources.push('Mapterhorn, Mapzen terrain');
+  const guideInfo: GuideInfo = {
+    name: opts.name.trim() || 'World',
+    bbox: opts.bbox,
+    scale,
+    ring,
+    vertical: fit.metersPerBlock,
+    landmarks: inputs.osm && scale <= 2 ? findLandmarks(inputs.osm, grid, m.core) : [],
+    sources,
+  };
+  const guide = placeGuide(m, guideInfo);
   const trees = plantTrees(m, features, latitude);
 
   const assembled = assemble(m, (done, total) => progress('Placing blocks', 0.2 + 0.7 * (done / total)));
 
   progress('Packing the world', 0.92);
-  const spawn = pickSpawn(m, assembled.topY);
+  const spawn = pickSpawn(m, assembled.topY, guide);
   const folderName = safeFolderName(opts.name);
   const preview = renderPreview(m, assembled.topY, assembled.topId);
+  const goals = guide && guideInfo.landmarks.length > 0;
 
   const world: Zippable = {
     'level.dat': buildLevelDat({
@@ -202,10 +222,13 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       spawn,
       spawnAngle: spawn.angle,
       lastPlayedMs: Date.now(),
+      dataPacks: goals ? [GUIDE_PACK] : [],
     }),
     'icon.png': renderIcon(preview),
     'README.txt': strToU8(readme(opts, w, h)),
     region: Object.fromEntries(assembled.regions.map((r) => [r.name, r.data])),
+    ...(guide ? { data: guideMaps(m, guide, (x, z) => colourAt(m, assembled.topY, assembled.topId, x, z, 1)) } : {}),
+    ...(goals ? { datapacks: { [GUIDE_PACK]: guidePack(m, guideInfo) } } : {}),
     ...(assembled.entityRegions.length > 0 ? { entities: Object.fromEntries(assembled.entityRegions.map((r) => [r.name, r.data])) } : {}),
   };
   // Chunks are already compressed, but region files pad each one to 4 KiB;
@@ -249,6 +272,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       probes.push({ x: Math.floor(x), y: Math.floor(y), z: Math.floor(z), entity: id });
     }
   }
+  if (guide) probes.push({ ...guide.lectern, block: 'minecraft:lectern[has_book=true]' });
   progress('Done', 1);
 
   return {
@@ -267,6 +291,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       signs: street.signs,
       cars: street.cars,
       shops: street.shops,
+      places: guide ? guideInfo.landmarks.map((place) => place.name) : [],
       roadKm: features.roadMeters / 1000,
       minElevation: fit.minElevation,
       maxElevation: fit.maxElevation,
@@ -283,7 +308,9 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
  * Where the player starts: on a street or square near the middle of the map,
  * under open sky, looking at the tallest building around. In world coordinates.
  */
-function pickSpawn(m: WorldModel, topY: Int16Array): { x: number; y: number; z: number; angle: number } {
+function pickSpawn(m: WorldModel, topY: Int16Array, guide: Guide | null): { x: number; y: number; z: number; angle: number } {
+  // Beside the guide, where there is one: it chose its ground with the same care.
+  if (guide) return { x: m.originX + (guide.site % m.w), y: topY[guide.site] + 1, z: m.originZ + ((guide.site / m.w) | 0), angle: guide.angle };
   const cx = m.w >> 1;
   const cz = m.h >> 1;
   let best = cz * m.w + cx;
@@ -309,26 +336,26 @@ function pickSpawn(m: WorldModel, topY: Int16Array): { x: number; y: number; z: 
   }
   const x = best % m.w;
   const z = (best / m.w) | 0;
-  // Face the landmark: the tallest building within a couple of hundred blocks, nearer ones first among equals.
-  let angle = 0;
-  let pull = 0;
-  for (let dz = -200; dz <= 200; dz += 2) {
-    for (let dx = -200; dx <= 200; dx += 2) {
-      if (!m.inGrid(x + dx, z + dz)) continue;
-      const tag = m.bld[(z + dz) * m.w + x + dx];
-      if (tag === 0) continue;
-      const height = m.bTop[tag - 1] - m.bBase[tag - 1];
-      const distance = Math.hypot(dx, dz);
-      if (distance < 12) continue;
-      const score = height * height - distance * 0.5;
-      if (score > pull) {
-        pull = score;
-        // The game counts the way a player looks from south (0) through west (90).
-        angle = (Math.atan2(-dx, dz) * 180) / Math.PI;
-      }
-    }
+  return { x: m.originX + x, y: topY[best] + 1, z: m.originZ + z, angle: lookAngle(m, x, z) };
+}
+
+/** The colour of the world seen from above at a cell, lit from the north-west; `step` is how far apart the cells compared are. */
+function colourAt(m: WorldModel, topY: Int16Array, topId: Uint16Array, x: number, z: number, step: number): number {
+  const i = z * m.w + x;
+  const id = topId[i];
+  const color = BLOCKS[id].color;
+  let shade = 1;
+  if (id === WATER) {
+    // Deeper water reads darker.
+    shade = 1 - Math.min(0.35, (topY[i] - m.ground[i]) * 0.035);
+  } else if (x >= step && z >= step) {
+    const rise = (topY[i] - topY[i - (m.w + 1) * step]) / step;
+    shade = 1 + Math.max(-0.32, Math.min(0.28, rise * 0.09));
   }
-  return { x: m.originX + x, y: topY[best] + 1, z: m.originZ + z, angle };
+  const r = Math.min(255, ((color >> 16) & 0xff) * shade);
+  const g = Math.min(255, ((color >> 8) & 0xff) * shade);
+  const b = Math.min(255, (color & 0xff) * shade);
+  return (r << 16) | (g << 8) | b;
 }
 
 /** Top-down picture of the finished world, at most 1024 pixels on its long side. */
@@ -339,30 +366,11 @@ function renderPreview(m: WorldModel, topY: Int16Array, topId: Uint16Array) {
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let py = 0; py < height; py++) {
     for (let px = 0; px < width; px++) {
-      const x = px * step;
-      const z = py * step;
-      const i = z * m.w + x;
-      const id = topId[i];
-      const color = BLOCKS[id].color;
-      let r = (color >> 16) & 0xff;
-      let g = (color >> 8) & 0xff;
-      let b = color & 0xff;
-      let shade = 1;
-      if (id === WATER) {
-        // Deeper water reads darker.
-        shade = 1 - Math.min(0.35, (topY[i] - m.ground[i]) * 0.035);
-      } else if (x >= step && z >= step) {
-        // Light from the north-west.
-        const rise = (topY[i] - topY[i - (m.w + 1) * step]) / step;
-        shade = 1 + Math.max(-0.32, Math.min(0.28, rise * 0.09));
-      }
-      r *= shade;
-      g *= shade;
-      b *= shade;
+      const c = colourAt(m, topY, topId, px * step, py * step, step);
       const o = (py * width + px) * 4;
-      rgba[o] = r;
-      rgba[o + 1] = g;
-      rgba[o + 2] = b;
+      rgba[o] = c >> 16;
+      rgba[o + 1] = (c >> 8) & 0xff;
+      rgba[o + 2] = c & 0xff;
       rgba[o + 3] = 255;
     }
   }

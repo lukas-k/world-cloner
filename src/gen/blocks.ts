@@ -344,6 +344,8 @@ export const SMOKER = faced('smoker', 0x5a5248, { lit: 'false' });
 export const BLAST_FURNACE = faced('blast_furnace', 0x505054, { lit: 'false' });
 export const BARREL = def('barrel', 0x7a5a32, { facing: 'up', open: 'false' });
 export const LECTERN = faced('lectern', 0xa5864f, { has_book: 'false', powered: 'false' });
+/** A lectern with a book lying on it. */
+export const LECTERN_BOOK = faced('lectern', 0xa5864f, { has_book: 'true', powered: 'false' });
 export const LOOM = faced('loom', 0x8f7748);
 export const GRINDSTONE = faced('grindstone', 0x8a8a8a, { face: 'floor' });
 export const STONECUTTER = faced('stonecutter', 0x7d7d7d);
@@ -374,6 +376,7 @@ export const BLOCK_ENTITY_OF = new Map<number, string>([
   ...BLAST_FURNACE.map((id): [number, string] => [id, 'minecraft:blast_furnace']),
   [BARREL, 'minecraft:barrel'],
   ...LECTERN.map((id): [number, string] => [id, 'minecraft:lectern']),
+  ...LECTERN_BOOK.map((id): [number, string] => [id, 'minecraft:lectern']),
   [BREWING_STAND, 'minecraft:brewing_stand'],
   [JUKEBOX, 'minecraft:jukebox'],
   [BELL, 'minecraft:bell'],
