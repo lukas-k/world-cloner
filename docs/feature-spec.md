@@ -87,6 +87,10 @@ does not work without it.
   game's village chests hold, beds work, and villagers take up the trades whose
   benches they find, so a world can be played in survival. Each building has one door
   (more where entrances are mapped), in the wall nearest a street.
+- A path runs from every door to the nearest street, four in ten of them wide enough
+  for a car; beds of flowers and bushes line the walls of some houses; reeds, tall grass
+  and water lilies grow at the edge of water outside towns. These are made up: they are
+  what a garden or a bank has, not what this one has.
 - Railway tracks can be ridden by minecart: rails bend and climb with the track, a
   driven piece every 26 blocks keeps a cart going, and a cart waits at each station.
   Points are not built, so at a junction a cart takes the track its rail happens to

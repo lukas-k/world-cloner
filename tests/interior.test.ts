@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLOCKS } from '../src/gen/blocks';
 import { placeBuildings, placeDoors, writeBuildingColumn } from '../src/gen/buildings';
 import { type BuildingFeature, type LineFeature, ROOF, S } from '../src/gen/features';
+import { growBanks, layGardens } from '../src/gen/garden';
 import { furnishInteriors } from '../src/gen/interior';
 import { STAIR_OPEN, WorldModel } from '../src/gen/model';
 import { layRails, parkCarts } from '../src/gen/structures';
@@ -121,5 +122,59 @@ describe('rails a cart can ride', () => {
     expect(under.length).toBeGreaterThanOrEqual(driven.length);
     parkCarts(m, [{ x: 30, z: 14 }]);
     expect([...m.entities.values()].flat().filter((e) => e.id === 'minecraft:minecart')).toHaveLength(1);
+  });
+});
+
+describe('gardens and banks', () => {
+  it('lays a path from the door to the street and plants the foot of the wall', () => {
+    const m = new WorldModel(60, 60, 1);
+    m.ground.fill(70);
+    m.surf.fill(S.GRASS);
+    for (let z = 48; z < 53; z++) for (let x = 0; x < 60; x++) m.surf[z * 60 + x] = S.ROAD;
+    placeBuildings(
+      m,
+      Array.from({ length: 4 }, (_, k) => ({ id: 40 + k * 7, rings: [box(4 + k * 14, 24, 14 + k * 14, 36)], kind: 'house' as const, heightM: 0, levels: 2 })),
+    );
+    placeDoors(m);
+    expect(layGardens(m)).toBe(4);
+    for (const [cell, facing] of m.doors) {
+      expect(facing).toBe(0);
+      // Straight down the garden from the door in the south wall to the kerb: every cell hard ground now.
+      const x = cell % 60;
+      for (let z = 36; z < 48; z++) expect(m.surf[z * 60 + x], `${x},${z}`).toBe(S.PAVING);
+    }
+    let beds = 0;
+    for (let i = 0; i < m.n; i++) if (/tulip|allium|bluet|lily|oak_leaves/.test(BLOCKS[m.decor[i]].name)) beds++;
+    expect(beds).toBeGreaterThan(4);
+  });
+
+  it('grows reeds on the banks of a pond and lilies on it, but not in a town', () => {
+    const pond = (bank: number) => {
+      const m = new WorldModel(60, 60, 1);
+      m.ground.fill(70);
+      m.surf.fill(bank);
+      for (let z = 15; z < 45; z++) {
+        for (let x = 15; x < 45; x++) {
+          const i = z * 60 + x;
+          m.surf[i] = S.WATER;
+          m.ground[i] = 66;
+          m.waterTop[i] = 69;
+        }
+      }
+      growBanks(m);
+      const names = [...m.decor].map((id) => BLOCKS[id].name).concat([...m.voxels.values()].flat().map((v) => BLOCKS[v & 0xfff].name));
+      return {
+        reeds: names.filter((name) => name === 'minecraft:sugar_cane').length,
+        lilies: names.filter((name) => name === 'minecraft:lily_pad').length,
+        grass: names.filter((name) => name === 'minecraft:seagrass').length,
+      };
+    };
+    const wild = pond(S.MEADOW);
+    expect(wild.reeds).toBeGreaterThan(10);
+    expect(wild.lilies).toBeGreaterThan(4);
+    expect(wild.grass).toBeGreaterThan(30);
+    const paved = pond(S.PAVING);
+    expect(paved.reeds).toBe(0);
+    expect(paved.lilies).toBe(0);
   });
 });

@@ -9,7 +9,23 @@ import { pickTree, TREE, treeReach, treeZone } from './trees';
 const FLOWERS = [B.DANDELION, B.POPPY, B.OXEYE_DAISY, B.CORNFLOWER];
 const ROOTS = [B.POTATOES, B.CARROTS, B.BEETROOTS];
 /** What grows on the ground of itself and gives way to a tree. */
-const SOFT = new Set([0, B.SHORT_GRASS, B.FERN, ...FLOWERS, B.WHEAT_RIPE, B.WHEAT_YOUNG, ...ROOTS, B.OAK_LEAVES]);
+const SOFT = new Set([
+  0,
+  B.SHORT_GRASS,
+  B.FERN,
+  ...FLOWERS,
+  ...B.GARDEN_FLOWERS,
+  B.WHEAT_RIPE,
+  B.WHEAT_YOUNG,
+  ...ROOTS,
+  B.OAK_LEAVES,
+  B.BROWN_MUSHROOM,
+  B.RED_MUSHROOM,
+  B.SWEET_BERRY_BUSH,
+  B.SUGAR_CANE,
+  B.TALL_GRASS[0],
+  B.DEAD_BUSH,
+]);
 const TOWN_BLOCKS = [B.BRICKS, B.WHITE_TERRACOTTA, B.RED_TERRACOTTA, B.STONE_BRICKS, B.LIGHT_GRAY_CONCRETE, B.BROWN_TERRACOTTA];
 
 /**
@@ -152,7 +168,7 @@ export function scatterDecor(m: WorldModel) {
           if (!coarse) d = roll < 90 ? B.SHORT_GRASS : roll < 95 ? flower : 0;
           break;
         case S.MEADOW:
-          if (!coarse) d = roll < 330 ? B.SHORT_GRASS : roll < 360 ? flower : 0;
+          if (!coarse) d = roll < 330 ? B.SHORT_GRASS : roll < 360 ? flower : roll < 372 ? B.FERN : 0;
           break;
         case S.PARK:
           if (coarse) d = roll < 220 ? B.OAK_LEAVES : 0;
@@ -165,7 +181,21 @@ export function scatterDecor(m: WorldModel) {
               if (roll < 300 && scale === 5) m.setVoxel(x, ground[i] + 2, z, d);
             }
           } else {
-            d = roll < 60 ? B.FERN : roll < 110 ? B.SHORT_GRASS : 0;
+            // The floor of a wood: ferns, grass, a bush here, a mushroom there.
+            d =
+              roll < 60
+                ? B.FERN
+                : roll < 110
+                  ? B.SHORT_GRASS
+                  : roll < 125
+                    ? B.OAK_LEAVES
+                    : roll < 131
+                      ? B.BROWN_MUSHROOM
+                      : roll < 134
+                        ? B.RED_MUSHROOM
+                        : roll < 142
+                          ? B.SWEET_BERRY_BUSH
+                          : 0;
           }
           break;
         case S.SCRUB:

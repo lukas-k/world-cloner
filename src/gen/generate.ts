@@ -6,6 +6,7 @@ import { type Bbox, gridSize, type Scale } from '../lib/geo';
 import { assemble } from './assemble';
 import { assignBiomes } from './biome';
 import { decorateFacades } from './facade';
+import { growBanks, layGardens } from './garden';
 import { furnishInteriors } from './interior';
 import { BLOCKS, WATER } from './blocks';
 import { placeBuildings, placeDoors, tallestBuilding } from './buildings';
@@ -147,6 +148,8 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   placeStreetFurniture(m, features.lines, features.lamps ?? [], features.benches ?? []);
   const street = furnishStreets(m, features, inputs.places ? parsePlaces(inputs.places, grid) : []);
   furnishInteriors(m);
+  layGardens(m);
+  growBanks(m);
   decorateFacades(m);
   layRails(m, features.lines);
   parkCarts(

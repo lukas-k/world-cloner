@@ -316,6 +316,18 @@ export const AWNINGS = (
   ] as [string, number][]
 ).map(([name, color]) => def(`${name}_slab`, color, { type: 'top', waterlogged: 'false' }));
 
+// Gardens, banks and the floor of woods.
+export const GARDEN_FLOWERS = ['red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'allium', 'azure_bluet', 'lily_of_the_valley'].map((name) => def(name, 0xd08080));
+export const SUGAR_CANE = def('sugar_cane', 0x82a859, { age: '0' });
+export const LILY_PAD = def('lily_pad', 0x208030);
+export const SEAGRASS = def('seagrass', 0x3f8f4f);
+export const BROWN_MUSHROOM = def('brown_mushroom', 0x916d55);
+export const RED_MUSHROOM = def('red_mushroom', 0xd82b2b);
+export const SWEET_BERRY_BUSH = def('sweet_berry_bush', 0x2f6a3e, { age: '2' });
+export const LARGE_FERN = [def('large_fern', 0x5f8f42, { half: 'lower' }), def('large_fern', 0x5f8f42, { half: 'upper' })];
+export const TALL_GRASS = [def('tall_grass', 0x79ad52, { half: 'lower' }), def('tall_grass', 0x79ad52, { half: 'upper' })];
+export const DEAD_BUSH = def('dead_bush', 0x6b4f2a);
+
 // Indoors.
 /** A block in its four turnings: facing north, east, south, west. */
 function faced(name: string, color: number, extra: Record<string, string> = {}): number[] {
