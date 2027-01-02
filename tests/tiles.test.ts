@@ -7,7 +7,7 @@ import { NO_WATER, WorldModel } from '../src/gen/model';
 import { fetchOverture, latestRelease, parseOverture } from '../src/gen/overture';
 import { buildBridges } from '../src/gen/structures';
 import { parseTiles, pickTileZoom, type RawTile } from '../src/gen/tiles';
-import { gridSize } from '../src/lib/geo';
+import { expandBbox, gridSize } from '../src/lib/geo';
 
 type Props = Record<string, string | number | boolean>;
 interface Shape {
@@ -476,6 +476,27 @@ describe('Overture buildings', () => {
     // The house itself, plus the three traced from imagery. The one Overture
     // has from OpenStreetMap, but OpenStreetMap no longer has, stays out.
     expect(both.stats.buildings).toBe(4);
+  });
+
+  it('builds the land round the area from the tiles and every building the second source has', () => {
+    // The same ground twice: once asked for as a whole, once as its middle with the rest as surrounding land.
+    const ring = 120;
+    const core = expandBbox(bbox, -ring * scale);
+    const inputs = { elevation: new Float32Array(w * h).fill(120), osm: [], tiles: testTiles(), overture: overtureTiles() };
+    expect(gridSize(expandBbox(core, ring * scale), scale)).toEqual({ w, h });
+    const whole = generateWorld({ bbox, scale, name: 'Whole', gameMode: 'creative' }, inputs);
+    const ringed = generateWorld({ bbox: core, scale, name: 'Ringed', gameMode: 'creative', ring }, inputs);
+    // OpenStreetMap answered for the area and had nothing: only what was traced from imagery is built.
+    expect(whole.stats.buildings).toBe(3);
+    expect(whole.stats.ring).toBe(0);
+    // Round the area nobody asked it, so there every building counts, and the roads of the tiles are laid.
+    expect(ringed.stats.buildings).toBeGreaterThan(whole.stats.buildings);
+    expect(ringed.stats.ring).toBe(ring);
+    expect(ringed.stats.widthBlocks).toBe(w - 2 * ring);
+    expect(ringed.stats.heightBlocks).toBe(h - 2 * ring);
+    expect(ringed.stats.area.west).toBeCloseTo(bbox.west, 6);
+    expect(ringed.stats.chunks).toBe(whole.stats.chunks);
+    expect(ringed.stats.mapSource).toBe('osm');
   });
 
   it('finds the newest release and falls back on a known one', async () => {

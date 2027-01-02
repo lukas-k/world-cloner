@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 // Builds a world off the main thread: download the data, generate, hand back the zip.
-import { gridSize } from '../lib/geo';
+import { expandBbox, gridSize, ringBlocks } from '../lib/geo';
 import { fetchElevationBest } from './elevation';
 import { generateWorld, type GenerateOptions, type GenerateResult } from './generate';
 import { fetchLandcover } from './landcover';
@@ -26,7 +26,10 @@ const DETAIL_PATIENCE_MS = 12_000;
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const { opts, skipServers } = event.data;
   try {
-    const { w, h } = gridSize(opts.bbox, opts.scale);
+    // The world reaches a little beyond the chosen area, so that its edge is land and not a cliff.
+    const ring = ringBlocks(opts.bbox, opts.scale);
+    const area = expandBbox(opts.bbox, ring * opts.scale);
+    const { w, h } = gridSize(area, opts.scale);
     const started = Date.now();
     let terrain = 0;
     let tileShare = 0;
@@ -42,15 +45,15 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       });
     // Overture's buildings and the land cover are a bonus: they get as long as everything else takes plus a little, no more.
     const bonus = new AbortController();
-    const overtureLoading = opts.scale <= 2 ? fetchOverture(opts.bbox, undefined, bonus.signal).catch(() => null) : Promise.resolve(null);
-    const landcoverLoading = fetchLandcover(opts.bbox, bonus.signal).catch(() => null);
-    const canopyLoading = opts.scale <= 2 ? fetchLandcover(opts.bbox, bonus.signal, '', 'canopy').catch(() => null) : Promise.resolve(null);
+    const overtureLoading = opts.scale <= 2 ? fetchOverture(area, undefined, bonus.signal).catch(() => null) : Promise.resolve(null);
+    const landcoverLoading = fetchLandcover(area, bonus.signal).catch(() => null);
+    const canopyLoading = opts.scale <= 2 ? fetchLandcover(area, bonus.signal, '', 'canopy').catch(() => null) : Promise.resolve(null);
     const [elevation, tiles] = await Promise.all([
-      fetchElevationBest(opts.bbox, w, h, opts.scale, (f) => {
+      fetchElevationBest(area, w, h, opts.scale, (f) => {
         terrain = f;
         report();
       }),
-      fetchTiles(opts.bbox, opts.scale, (f) => {
+      fetchTiles(area, opts.scale, (f) => {
         tileShare = f;
         report();
       }).catch(() => null),
@@ -79,9 +82,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     ]);
     bonus.abort();
     // A world without any map data is still worth having; the result says so.
-    const result = generateWorld(opts, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, places }, (stage, fraction) => {
-      post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
-    });
+    const result = generateWorld(
+      { ...opts, ring },
+      { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, places },
+      (stage, fraction) => {
+        post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
+      },
+    );
     post({ type: 'done', result }, [result.zip.buffer as ArrayBuffer, result.preview.rgba.buffer as ArrayBuffer]);
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : 'Something went wrong while building the world.' });

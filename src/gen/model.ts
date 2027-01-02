@@ -95,6 +95,8 @@ export class WorldModel {
   bGroup: number[] = [];
   /** Block of the ground floor where it differs from the walls above, else 0. */
   bPlinth: number[] = [];
+  /** The chosen area within the grid, in cells: beyond it lies the surrounding land. */
+  core: { x0: number; z0: number; x1: number; z1: number };
   /** How ordinary houses look in this part of the world. */
   look: Look = DEFAULT_LOOK;
 
@@ -125,6 +127,7 @@ export class WorldModel {
     this.wallU = new Int16Array(this.n);
     this.wallJoin = new Uint8Array(this.n);
     this.biome = new Uint8Array(this.n);
+    this.core = { x0: 0, z0: 0, x1: w, z1: h };
   }
 
   inGrid(x: number, z: number): boolean {

@@ -13,7 +13,7 @@ import { fetchOsm } from '../src/gen/osm';
 import { fetchOverture, wantsPlaces } from '../src/gen/overture';
 import type { OsmElement } from '../src/gen/features';
 import { fetchTiles, type RawTile } from '../src/gen/tiles';
-import { gridSize, type Scale } from '../src/lib/geo';
+import { expandBbox, gridSize, ringBlocks, type Scale } from '../src/lib/geo';
 
 const [bboxArg, scaleArg = '1', outDir = 'out', name = 'Test World'] = process.argv.slice(2);
 if (!bboxArg) {
@@ -23,8 +23,11 @@ if (!bboxArg) {
 const [west, south, east, north] = bboxArg.split(',').map(Number);
 const bbox = { west, south, east, north };
 const scale = Number(scaleArg) as Scale;
-const { w, h } = gridSize(bbox, scale);
-console.log(`Grid ${w} x ${h} blocks at 1:${scale}`);
+// RING=0 leaves out the surrounding land.
+const ring = process.env.RING === undefined ? ringBlocks(bbox, scale) : Number(process.env.RING);
+const area = expandBbox(bbox, ring * scale);
+const { w, h } = gridSize(area, scale);
+console.log(`Grid ${w} x ${h} blocks at 1:${scale}, ${ring} of them surrounding land on each side`);
 
 let t = Date.now();
 const lap = (label: string) => {
@@ -40,7 +43,7 @@ const source = process.env.MAP_SOURCE ?? 'osm';
 const cacheDir = process.env.INPUT_CACHE;
 const cached = async <T>(file: string, load: () => Promise<T>, pack: (value: T) => Uint8Array, unpack: (bytes: Uint8Array) => T): Promise<T> => {
   if (!cacheDir) return load();
-  const path = join(cacheDir, `${bboxArg}-${scale}-${file}`);
+  const path = join(cacheDir, `${bboxArg}-${scale}-r${ring}-${file}`);
   if (existsSync(path)) return unpack(readFileSync(path));
   const value = await load();
   mkdirSync(cacheDir, { recursive: true });
@@ -55,7 +58,7 @@ const tilePack = [
 const [elevation, osmLoaded, tilesLoaded, overture, landcover, canopy] = await Promise.all([
   cached(
     'elevation2.bin',
-    () => fetchElevationBest(bbox, w, h, scale),
+    () => fetchElevationBest(area, w, h, scale),
     (value) => new Uint8Array([value.fine ? 1 : 0, 0, 0, 0, ...new Uint8Array(value.heights.buffer)]),
     (bytes) => ({ fine: bytes[0] === 1, heights: new Float32Array(bytes.buffer.slice(bytes.byteOffset + 4, bytes.byteOffset + bytes.byteLength)) }),
   ),
@@ -65,10 +68,10 @@ const [elevation, osmLoaded, tilesLoaded, overture, landcover, canopy] = await P
         return null;
       })
     : null,
-  source === 'none' ? null : cached<RawTile[]>('tiles.json', () => fetchTiles(bbox, scale), ...tilePack),
+  source === 'none' ? null : cached<RawTile[]>('tiles.json', () => fetchTiles(area, scale), ...tilePack),
   source === 'none' || scale > 2 || process.env.OVERTURE === '0'
     ? null
-    : cached<RawTile[]>('overture.json', () => fetchOverture(bbox), ...tilePack).catch((err) => {
+    : cached<RawTile[]>('overture.json', () => fetchOverture(area), ...tilePack).catch((err) => {
         console.warn(`Overture failed: ${err.message}`);
         return null;
       }),
@@ -76,7 +79,7 @@ const [elevation, osmLoaded, tilesLoaded, overture, landcover, canopy] = await P
     ? null
     : cached<Landcover | null>(
         'landcover2.bin',
-        () => readLandcover(bbox),
+        () => readLandcover(area),
         (value) => (value ? packLandcover(value) : new Uint8Array(0)),
         (bytes) => (bytes.length ? unpackLandcover(bytes) : null),
       ).catch((err) => {
@@ -87,7 +90,7 @@ const [elevation, osmLoaded, tilesLoaded, overture, landcover, canopy] = await P
     ? null
     : cached<Landcover | null>(
         'canopy.bin',
-        () => readCanopy(bbox),
+        () => readCanopy(area),
         (value) => (value ? packLandcover(value) : new Uint8Array(0)),
         (bytes) => (bytes.length ? unpackLandcover(bytes) : null),
       ).catch((err) => {
@@ -107,12 +110,16 @@ const places =
         return null;
       })
     : null;
-const tiles = osm ? null : tilesLoaded;
+// Round the area, roads and water come from the tiles even when the detailed map answered.
+const tiles = osm && ring === 0 ? null : tilesLoaded;
 console.log(`elevation: ${elevation.fine ? 'laser surveys (Mapterhorn)' : 'world-wide tiles'}`);
 lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.length} map tiles` : 'no map data'}${overture ? `, ${overture.length} Overture tiles` : ''})`);
 
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
-const result = generateWorld({ bbox, scale, name, gameMode }, { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, places });
+const result = generateWorld(
+  { bbox, scale, name, gameMode, ring },
+  { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, places },
+);
 lap('generated');
 console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
 

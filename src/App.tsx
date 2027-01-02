@@ -94,7 +94,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [drawing]);
 
-  const overlay = useMemo(() => (done ? { url: previewUrl(done.result.preview), bbox: done.opts.bbox } : null), [done]);
+  const overlay = useMemo(() => (done ? { url: previewUrl(done.result.preview), bbox: done.result.stats.area } : null), [done]);
   const zipUrl = useMemo(() => (done ? URL.createObjectURL(new Blob([done.result.zip as BlobPart], { type: 'application/zip' })) : null), [done]);
   useEffect(() => {
     if (!zipUrl) return;
@@ -182,7 +182,7 @@ export default function App() {
                     {number(done.result.stats.signs)} names and numbers to read
                   </>
                 )}
-                . You start in the middle of the map.
+                . You start in the middle of the map{done.result.stats.ring > 0 && <>, with {number(done.result.stats.ring)} blocks of the surrounding land on every side</>}.
               </p>
               {!done.result.stats.hasMapData && (
                 <p className="notice">The map servers did not answer, so this world has terrain only: no buildings, roads or water. Build it again in a minute to get them.</p>

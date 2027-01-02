@@ -2,7 +2,7 @@
 // worker in the app and directly under Node in tests and tooling.
 import { encode as encodePng } from 'fast-png';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { type Bbox, gridSize, type Scale } from '../lib/geo';
+import { type Bbox, expandBbox, gridSize, type Scale } from '../lib/geo';
 import { assemble } from './assemble';
 import { assignBiomes } from './biome';
 import { decorateFacades } from './facade';
@@ -29,6 +29,12 @@ export interface GenerateOptions {
   scale: Scale;
   name: string;
   gameMode: 'creative' | 'survival';
+  /**
+   * Blocks of surrounding land to build beyond the area on every side. All
+   * inputs but the OpenStreetMap elements must then cover the area grown by
+   * that much (see geo.expandBbox).
+   */
+  ring?: number;
 }
 
 export interface GenerateInputs {
@@ -54,8 +60,12 @@ export interface GenerateInputs {
 export type MapSource = 'osm' | 'tiles' | 'none';
 
 export interface WorldStats {
+  /** Size of the chosen area; the world is larger by `ring` blocks on every side. */
   widthBlocks: number;
   heightBlocks: number;
+  ring: number;
+  /** What the world covers, surroundings included. */
+  area: Bbox;
   chunks: number;
   buildings: number;
   trees: number;
@@ -99,7 +109,10 @@ export function safeFolderName(name: string): string {
 }
 
 export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, progress: ProgressFn = () => {}): GenerateResult {
-  const { bbox, scale } = opts;
+  const { scale } = opts;
+  const ring = opts.ring ?? 0;
+  // Everything below works on the area with its surroundings; `opts.bbox` is only the part the map was asked about in full.
+  const bbox = ring > 0 ? expandBbox(opts.bbox, ring * scale) : opts.bbox;
   const { w, h } = gridSize(bbox, scale);
   if (inputs.elevation.length !== w * h) throw new Error('Elevation grid does not match the selected area');
   const latitude = (bbox.south + bbox.north) / 2;
@@ -120,6 +133,23 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   const grid = { bbox, w, h, scale };
   const mapSource: MapSource = inputs.osm ? 'osm' : inputs.tiles ? 'tiles' : 'none';
   const features = inputs.osm ? parseOsm(inputs.osm, grid) : inputs.tiles ? parseTiles(inputs.tiles, grid) : parseOsm([], grid);
+  if (ring > 0) {
+    m.core = {
+      x0: Math.round(((opts.bbox.west - bbox.west) / (bbox.east - bbox.west)) * w),
+      x1: Math.round(((opts.bbox.east - bbox.west) / (bbox.east - bbox.west)) * w),
+      z0: Math.round(((bbox.north - opts.bbox.north) / (bbox.north - bbox.south)) * h),
+      z1: Math.round(((bbox.north - opts.bbox.south) / (bbox.north - bbox.south)) * h),
+    };
+    if (inputs.osm && inputs.tiles) {
+      // The detailed map was asked about the area only. Round it, roads, water and land use come from the map tiles.
+      const around = parseTiles(inputs.tiles, grid);
+      const beyond = (pts: Float32Array) => pts[0] < m.core.x0 || pts[0] >= m.core.x1 || pts[1] < m.core.z0 || pts[1] >= m.core.z1;
+      features.areas = [...around.areas, ...features.areas].sort((a, b) => a.prio - b.prio || b.size - a.size);
+      features.lines = [...around.lines.filter((l) => beyond(l.pts)), ...features.lines].sort((a, b) => a.width - b.width);
+      features.waterLines.push(...around.waterLines.filter((l) => beyond(l.pts)));
+      features.bridges.push(...around.bridges.filter((l) => beyond(l.pts)));
+    }
+  }
   // Overture's buildings stand in for the coarse ones of the map tiles, and beside OpenStreetMap's they fill gaps.
   let known = scale <= 2 && inputs.overture ? parseOverture(inputs.overture, grid) : [];
   if (!inputs.osm && known.length > 0) {
@@ -227,8 +257,10 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
     folderName,
     preview,
     stats: {
-      widthBlocks: w,
-      heightBlocks: h,
+      widthBlocks: m.core.x1 - m.core.x0,
+      heightBlocks: m.core.z1 - m.core.z0,
+      ring,
+      area: bbox,
       chunks: assembled.chunkCount,
       buildings,
       trees,

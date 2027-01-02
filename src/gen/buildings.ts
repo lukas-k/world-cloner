@@ -181,7 +181,10 @@ export function placeBuildings(m: WorldModel, buildings: BuildingFeature[], know
       }
       continue;
     }
-    if (!f.traced || taken * 5 > footprint.length) continue;
+    // Within the area only what was traced from imagery is new; beyond it the detailed map was never asked, so everything is.
+    const at = footprint[0];
+    const outside = at % w < m.core.x0 || at % w >= m.core.x1 || at < m.core.z0 * w || at >= m.core.z1 * w;
+    if ((!f.traced && !outside) || taken * 5 > footprint.length) continue;
     const plot = open(f, f.id, f.kind, f.heightM);
     const tag = first + plots.length;
     for (const i of footprint) {

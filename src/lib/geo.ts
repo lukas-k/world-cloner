@@ -72,3 +72,21 @@ export function bboxAround(center: { lng: number; lat: number }, widthMeters: nu
 export function formatDistance(m: number): string {
   return m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m)} m`;
 }
+
+/** The box grown by so many metres on every side. */
+export function expandBbox(b: Bbox, meters: number): Bbox {
+  const m = metersPerDegree((b.south + b.north) / 2);
+  return { west: b.west - meters / m.lon, east: b.east + meters / m.lon, south: Math.max(-85, b.south - meters / m.lat), north: Math.min(85, b.north + meters / m.lat) };
+}
+
+/**
+ * How many blocks of surrounding land a world gets beyond the chosen area, so
+ * that its edge is not a cliff into nothing. About as far as the game draws;
+ * less round large worlds, which are heavy enough as they are.
+ */
+export function ringBlocks(b: Bbox, scale: number): number {
+  const size = bboxSizeMeters(b);
+  const longest = Math.max(size.width, size.height) / scale;
+  if (scale >= 5) return 96;
+  return longest > 1536 ? 128 : scale === 1 ? 256 : 192;
+}

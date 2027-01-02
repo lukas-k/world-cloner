@@ -74,6 +74,11 @@ does not work without it.
 ## Limits worth knowing
 
 - Longest side: 2048 blocks (2 km at 1 m per block, 20 km at 10 m).
+- Round the chosen area the world goes on for another 96 to 256 blocks, so that a
+  player at the edge of the area looks at land and not into nothing. That land has its
+  true heights, ground cover, trees, roads, water and buildings, but from the coarser
+  sources only: no street names, shops, street furniture, fences or mapped roof shapes
+  there. The size shown is that of the area without it.
 - Buildings are drawn at 1 m and 2 m per block. At 5 m and 10 m towns become a texture.
 - Elevation comes from laser surveys of 1 to 2 m where a country has published one
   (much of Europe and North America); elsewhere it is 10 to 30 m, and in downtowns with
