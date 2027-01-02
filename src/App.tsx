@@ -46,12 +46,31 @@ function Logo() {
   );
 }
 
+const TOKEN_KEY = 'world-cloner.mapillary-token';
+
 export default function App() {
   const [roi, setRoi] = useState<Bbox | null>(START_ROI);
   const [preferred, setPreferred] = useState<Scale>(1);
   const [name, setName] = useState(START.name);
   const [nameEdited, setNameEdited] = useState(false);
   const [gameMode, setGameMode] = useState<'creative' | 'survival'>('creative');
+  // A Mapillary access token of the visitor's own, kept in this browser only.
+  const [mapillaryToken, setMapillaryToken] = useState(() => {
+    try {
+      return localStorage.getItem(TOKEN_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const keepToken = (value: string) => {
+    setMapillaryToken(value);
+    try {
+      if (value) localStorage.setItem(TOKEN_KEY, value);
+      else localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Without storage it is asked for again next time.
+    }
+  };
   const [drawing, setDrawing] = useState(false);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [downloaded, setDownloaded] = useState(false);
@@ -127,7 +146,7 @@ export default function App() {
     if (!roi || !scale) return;
     setDownloaded(false);
     setDrawing(false);
-    build({ bbox: roi, scale, name: name.trim() || 'Real World', gameMode });
+    build({ bbox: roi, scale, name: name.trim() || 'Real World', gameMode }, mapillaryToken.trim());
   };
 
   const download = () => {
@@ -155,8 +174,8 @@ export default function App() {
       <a href="https://mapterhorn.com/attribution">Mapterhorn</a> and <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>. Measured
       roofs in the Netherlands: © <a href="https://docs.3dbag.nl/en/copyright/">3DBAG by tudelft3d and 3DGI</a>; building heights in Switzerland: ©{' '}
       <a href="https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices">swisstopo</a>. Wall colours of some buildings from street photographs by{' '}
-      <a href="https://panoramax.fr">Panoramax</a> contributors. Not an official Minecraft product; not approved by or associated with Mojang or Microsoft.{' '}
-      <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
+      <a href="https://panoramax.fr">Panoramax</a> contributors; with a token, street furniture detected by <a href="https://www.mapillary.com">Mapillary</a>. Not an official
+      Minecraft product; not approved by or associated with Mojang or Microsoft. <a href="https://github.com/lukas-k/world-cloner">Source code</a>.
     </footer>
   );
 
@@ -187,10 +206,14 @@ export default function App() {
                 )}
                 . You start in the middle of the map{done.result.stats.ring > 0 && <>, with {number(done.result.stats.ring)} blocks of the surrounding land on every side</>}.
               </p>
-              {(done.result.stats.measured > 0 || done.result.stats.coloured > 0) && (
+              {done.tokenRefused && (
+                <p className="notice">Mapillary gave nothing for the access token, so its street furniture was left out. Check the token; it starts with MLY.</p>
+              )}
+              {(done.result.stats.measured > 0 || done.result.stats.coloured > 0 || done.result.stats.detected > 0) && (
                 <p className="facts">
                   {done.result.stats.measured > 0 && <>{number(done.result.stats.measured)} buildings have the height or roof measured for them from the air. </>}
-                  {done.result.stats.coloured > 0 && <>{number(done.result.stats.coloured)} have walls as street photographs show them.</>}
+                  {done.result.stats.coloured > 0 && <>{number(done.result.stats.coloured)} have walls as street photographs show them. </>}
+                  {done.result.stats.detected > 0 && <>{number(done.result.stats.detected)} benches, lamps and other street furniture were added from Mapillary.</>}
                 </p>
               )}
               {done.result.stats.places.length > 0 && (
@@ -311,6 +334,23 @@ export default function App() {
                       Survival
                     </label>
                   </fieldset>
+
+                  <details className="field extra">
+                    <summary>More street furniture, with a Mapillary token</summary>
+                    <p>
+                      Mapillary finds benches, street lamps, hydrants, bins and post boxes in street photographs. It gives them only to holders of a free access token. Paste yours
+                      and the ones nobody has mapped are added. The token stays in this browser and is sent to Mapillary only.
+                    </p>
+                    <label>
+                      <span>Access token</span>
+                      <input type="password" autoComplete="off" spellCheck={false} value={mapillaryToken} placeholder="MLY|…" onChange={(e) => keepToken(e.target.value)} />
+                    </label>
+                    <p>
+                      <a href="https://www.mapillary.com/dashboard/developers" target="_blank" rel="noreferrer">
+                        Get a token from Mapillary
+                      </a>
+                    </p>
+                  </details>
                 </li>
               </ol>
               {credits}

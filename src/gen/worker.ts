@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 // Builds a world off the main thread: download the data, generate, hand back the zip.
+import { fetchDetections } from './mapillary';
 import { type DecodeImage, fetchPhotos } from './photos';
 import { fetchRoofs } from './roofs3d';
 import { fetchSwissHeights } from './swiss';
@@ -11,9 +12,17 @@ import { fetchOsm } from './osm';
 import { fetchOverture, wantsPlaces } from './overture';
 import { fetchTiles } from './tiles';
 
-export type WorkerRequest = { type: 'build'; opts: GenerateOptions; skipServers?: string[] };
+export type WorkerRequest = {
+  type: 'build';
+  opts: GenerateOptions;
+  skipServers?: string[];
+  /** The builder's own Mapillary access token, when they gave one. */ mapillaryToken?: string;
+};
 export type WorkerMessage =
-  { type: 'progress'; stage: string; fraction: number } | { type: 'refused'; server: string } | { type: 'done'; result: GenerateResult } | { type: 'error'; message: string };
+  | { type: 'progress'; stage: string; fraction: number }
+  | { type: 'refused'; server: string }
+  | { type: 'done'; result: GenerateResult; /** Mapillary was asked with the token given and gave nothing: most likely the token is wrong. */ tokenRefused?: boolean }
+  | { type: 'error'; message: string };
 
 const post = (message: WorkerMessage, transfer: Transferable[] = []) => (self as DedicatedWorkerGlobalScope).postMessage(message, transfer);
 
@@ -27,7 +36,7 @@ const LOADING = 0.3;
 const DETAIL_PATIENCE_MS = 12_000;
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-  const { opts, skipServers } = event.data;
+  const { opts, skipServers, mapillaryToken } = event.data;
   try {
     // The world reaches a little beyond the chosen area, so that its edge is land and not a cliff.
     const ring = ringBlocks(opts.bbox, opts.scale);
@@ -62,6 +71,16 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       return { width: canvas.width, height: canvas.height, rgba: context.getImageData(0, 0, canvas.width, canvas.height).data };
     };
     const photosLoading = opts.scale <= 2 && typeof OffscreenCanvas !== 'undefined' ? fetchPhotos(opts.bbox, decode, bonus.signal).catch(() => null) : Promise.resolve(null);
+    let tokenRefused = false;
+    // Detected street furniture, with the builder's own token; a refused token is told, not hidden.
+    const detectionsLoading =
+      opts.scale <= 2 && mapillaryToken
+        ? fetchDetections(opts.bbox, mapillaryToken, bonus.signal).catch((error: Error) => {
+            // A refused token comes back without leave to read the answer, so in a browser it looks like any failed request.
+            tokenRefused = error.name !== 'AbortError';
+            return null;
+          })
+        : Promise.resolve(null);
     const heightsLoading = opts.scale <= 2 ? fetchSwissHeights(opts.bbox, bonus.signal).catch(() => null) : Promise.resolve(null);
     const canopyLoading = opts.scale <= 2 ? fetchLandcover(area, bonus.signal, '', 'canopy').catch(() => null) : Promise.resolve(null);
     const [elevation, tiles] = await Promise.all([
@@ -90,25 +109,26 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         ? fetchOverture(opts.bbox, undefined, bonus.signal, 'places').catch(() => null)
         : Promise.resolve(null);
     const soon = new Promise<null>((resolve) => setTimeout(resolve, 6_000, null));
-    const [overture, landcover, canopy, roofs, heights, photos, places] = await Promise.all([
+    const [overture, landcover, canopy, roofs, heights, photos, detections, places] = await Promise.all([
       Promise.race([overtureLoading, soon]),
       Promise.race([landcoverLoading, soon]),
       Promise.race([canopyLoading, soon]),
       Promise.race([roofsLoading, new Promise<null>((resolve) => setTimeout(resolve, 12_000, null))]),
       Promise.race([heightsLoading, new Promise<null>((resolve) => setTimeout(resolve, 12_000, null))]),
       Promise.race([photosLoading, new Promise<null>((resolve) => setTimeout(resolve, 12_000, null))]),
+      Promise.race([detectionsLoading, new Promise<null>((resolve) => setTimeout(resolve, 12_000, null))]),
       Promise.race([placesLoading, new Promise<null>((resolve) => setTimeout(resolve, 9_000, null))]),
     ]);
     bonus.abort();
     // A world without any map data is still worth having; the result says so.
     const result = generateWorld(
       { ...opts, ring },
-      { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, photos, places },
+      { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, photos, detections, places },
       (stage, fraction) => {
         post({ type: 'progress', stage, fraction: LOADING + (1 - LOADING) * fraction });
       },
     );
-    post({ type: 'done', result }, [result.zip.buffer as ArrayBuffer, result.preview.rgba.buffer as ArrayBuffer]);
+    post({ type: 'done', result, tokenRefused }, [result.zip.buffer as ArrayBuffer, result.preview.rgba.buffer as ArrayBuffer]);
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : 'Something went wrong while building the world.' });
   }

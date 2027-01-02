@@ -129,6 +129,8 @@ Each script says at its top how to call it.
   swissBUILDINGS3D 3.0
 - Wall colours of some buildings: read from street photographs by [Panoramax](https://panoramax.fr)
   contributors (CC BY-SA 4.0 or Licence Ouverte)
+- Street furniture nobody mapped, when the visitor gives a token of their own:
+  detections by [Mapillary](https://www.mapillary.com)
 - Elevation: [Mapterhorn](https://mapterhorn.com/attribution) (open laser surveys of many
   countries) where available, else [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 - Base map and vector tiles: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org)

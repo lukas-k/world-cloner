@@ -5,7 +5,7 @@ import type { WorkerMessage, WorkerRequest } from '../gen/worker';
 export type BuildState =
   | { phase: 'idle' }
   | { phase: 'building'; stage: string; fraction: number }
-  | { phase: 'done'; result: GenerateResult; opts: GenerateOptions }
+  | { phase: 'done'; result: GenerateResult; opts: GenerateOptions; tokenRefused: boolean }
   | { phase: 'error'; message: string };
 
 /**
@@ -42,7 +42,7 @@ export function useBuilder() {
   useEffect(() => stop, [stop]);
 
   const build = useCallback(
-    (opts: GenerateOptions) => {
+    (opts: GenerateOptions, mapillaryToken?: string) => {
       stop();
       const w = new Worker(new URL('../gen/worker.ts', import.meta.url), { type: 'module' });
       worker.current = w;
@@ -54,7 +54,7 @@ export function useBuilder() {
         } else if (msg.type === 'progress') {
           setState({ phase: 'building', stage: msg.stage, fraction: msg.fraction });
         } else if (msg.type === 'done') {
-          setState({ phase: 'done', result: msg.result, opts });
+          setState({ phase: 'done', result: msg.result, opts, tokenRefused: !!msg.tokenRefused });
           stop();
         } else {
           setState({ phase: 'error', message: msg.message });
@@ -65,7 +65,7 @@ export function useBuilder() {
         setState({ phase: 'error', message: 'The world builder stopped unexpectedly. The area may be too much for this device; try a smaller one.' });
         stop();
       };
-      w.postMessage({ type: 'build', opts, skipServers: skipServers() } satisfies WorkerRequest);
+      w.postMessage({ type: 'build', opts, skipServers: skipServers(), mapillaryToken: mapillaryToken || undefined } satisfies WorkerRequest);
     },
     [stop],
   );

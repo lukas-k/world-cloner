@@ -3,6 +3,7 @@
 import { encode as encodePng } from 'fast-png';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { type Bbox, expandBbox, gridSize, type Scale } from '../lib/geo';
+import { type Detection, mergeDetections } from './mapillary';
 import { facadeColours, type StreetPhoto } from './photos';
 import { rasterRoofs, type RoofModel } from './roofs3d';
 import { applyMeasuredHeights, type MeasuredHeight } from './swiss';
@@ -57,6 +58,8 @@ export interface GenerateInputs {
   /** Overture's places tiles: shops and the like, used where the map has none nearby. */
   places?: RawTile[] | null;
   /** Tree heights measured from above, in metres: where each tree stands and how tall it is. */
+  /** Street furniture detected in street photographs (Mapillary), where the builder gave a token for it. */
+  detections?: Detection[] | null;
   /** Street photographs, small, to read the colours of walls from. */
   photos?: StreetPhoto[] | null;
   /** Building heights measured from the air, where the country publishes them without the shapes. */
@@ -83,6 +86,8 @@ export interface WorldStats {
   signs: number;
   cars: number;
   shops: number;
+  /** Benches, lamps, hydrants and the like that cameras saw and nobody had mapped. */
+  detected: number;
   /** Buildings whose wall colour was read from street photographs. */
   coloured: number;
   /** Buildings whose height or roof was measured from the air rather than mapped or guessed. */
@@ -166,6 +171,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       features.bridges.push(...around.bridges.filter((l) => beyond(l.pts)));
     }
   }
+  const detected = inputs.detections && inputs.detections.length > 0 && scale <= 2 ? mergeDetections(features, inputs.detections, grid) : 0;
   // Overture's buildings stand in for the coarse ones of the map tiles, and beside OpenStreetMap's they fill gaps.
   let known = scale <= 2 && inputs.overture ? parseOverture(inputs.overture, grid) : [];
   if (!inputs.osm && known.length > 0) {
@@ -217,6 +223,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   if (inputs.canopy) sources.push('Meta and WRI tree heights');
   if (inputs.roofs?.length) sources.push('3DBAG by tudelft3d and 3DGI');
   if (coloured > 0) sources.push('Panoramax photographs');
+  if (detected > 0) sources.push('Mapillary detections');
   if (inputs.heights?.length) sources.push('swisstopo (building heights)');
   sources.push('Mapterhorn, Mapzen terrain');
   const guideInfo: GuideInfo = {
@@ -316,6 +323,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
       cars: street.cars,
       shops: street.shops,
       coloured,
+      detected,
       measured: measured + m.bStyle.reduce((sum, style) => sum + ((style & MEASURED_FLAG) !== 0 ? 1 : 0), 0),
       places: guide ? guideInfo.landmarks.map((place) => place.name) : [],
       roadKm: features.roadMeters / 1000,

@@ -129,6 +129,12 @@ does not work without it.
   by eye, and only a few dozen buildings of a thousand were seen well enough to say; the
   rest keep the wall usual for the region. Grey is never read from a photograph: glass,
   shade and concrete all look it.
+- Mapillary's detections (benches, street lamps, hydrants, bins, post boxes, bicycle
+  stands, traffic lights, utility poles, zebra crossings) are added where nobody mapped
+  the thing, for visitors who paste their own Mapillary access token; Mapillary gives
+  its data to token holders only. The token is kept in the visitor's browser and sent to
+  Mapillary alone. This path follows Mapillary's documentation and is tested against
+  made-up tiles; it has not been run against the live service, for want of a token.
 - Roofs follow the mapped shape (gabled, hipped, pyramidal, dome, lean-to and more)
   and height. Where no shape is mapped, houses get a gabled roof with the ridge along
   their length. Walls at an angle to the grid are stepped; that is what blocks do.
