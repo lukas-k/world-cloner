@@ -8,6 +8,7 @@ import { facadeColours, type StreetPhoto } from './photos';
 import { mergeRegisterTrees, type RegisterTree } from './registers';
 import { rasterRoofs, type RoofModel } from './roofs3d';
 import { applyMeasuredHeights, type MeasuredHeight } from './swiss';
+import { BedrockWriter } from './bedrock';
 import { findLandmarks, type Guide, GUIDE_PACK, type GuideInfo, guideMaps, guidePack, lookAngle, placeGuide } from './guide';
 import { assemble } from './assemble';
 import { assignBiomes } from './biome';
@@ -35,6 +36,8 @@ export interface GenerateOptions {
   scale: Scale;
   name: string;
   gameMode: 'creative' | 'survival';
+  /** Which Minecraft the world is for: Java Edition (the default) or Bedrock Edition. */
+  edition?: 'java' | 'bedrock';
   /**
    * Blocks of surrounding land to build beyond the area on every side. All
    * inputs but the OpenStreetMap elements must then cover the area grown by
@@ -245,7 +248,8 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   const guide = placeGuide(m, guideInfo);
   const trees = plantTrees(m, features, latitude);
 
-  const assembled = assemble(m, (done, total) => progress('Placing blocks', 0.2 + 0.7 * (done / total)));
+  const bedrock = opts.edition === 'bedrock' ? new BedrockWriter() : undefined;
+  const assembled = assemble(m, (done, total) => progress('Placing blocks', 0.2 + 0.7 * (done / total)), bedrock);
 
   progress('Packing the world', 0.92);
   const spawn = pickSpawn(m, assembled.topY, guide);
@@ -253,25 +257,31 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
   const preview = renderPreview(m, assembled.topY, assembled.topId);
   const goals = guide && guideInfo.landmarks.length > 0;
 
-  const world: Zippable = {
-    'level.dat': buildLevelDat({
-      name: opts.name.trim() || folderName,
-      gameType: opts.gameMode === 'creative' ? 1 : 0,
-      spawn,
-      spawnAngle: spawn.angle,
-      lastPlayedMs: Date.now(),
-      dataPacks: goals ? [GUIDE_PACK] : [],
-    }),
-    'icon.png': renderIcon(preview),
-    'README.txt': strToU8(readme(opts, w, h)),
-    region: Object.fromEntries(assembled.regions.map((r) => [r.name, r.data])),
-    ...(guide ? { data: guideMaps(m, guide, (x, z) => colourAt(m, assembled.topY, assembled.topId, x, z, 1)) } : {}),
-    ...(goals ? { datapacks: { [GUIDE_PACK]: guidePack(m, guideInfo) } } : {}),
-    ...(assembled.entityRegions.length > 0 ? { entities: Object.fromEntries(assembled.entityRegions.map((r) => [r.name, r.data])) } : {}),
-  };
-  // Chunks are already compressed, but region files pad each one to 4 KiB;
-  // a fast deflate pass squeezes that padding back out of the download.
-  const zip = zipSync({ [folderName]: world }, { level: 1 });
+  let zip: Uint8Array;
+  if (bedrock) {
+    // A .mcworld is the world's folder zipped, its files at the top.
+    zip = zipSync(bedrock.files({ name: opts.name.trim() || folderName, gameType: opts.gameMode === 'creative' ? 1 : 0, spawn, lastPlayedMs: Date.now() }), { level: 1 });
+  } else {
+    const world: Zippable = {
+      'level.dat': buildLevelDat({
+        name: opts.name.trim() || folderName,
+        gameType: opts.gameMode === 'creative' ? 1 : 0,
+        spawn,
+        spawnAngle: spawn.angle,
+        lastPlayedMs: Date.now(),
+        dataPacks: goals ? [GUIDE_PACK] : [],
+      }),
+      'icon.png': renderIcon(preview),
+      'README.txt': strToU8(readme(opts, w, h)),
+      region: Object.fromEntries(assembled.regions.map((r) => [r.name, r.data])),
+      ...(guide ? { data: guideMaps(m, guide, (x, z) => colourAt(m, assembled.topY, assembled.topId, x, z, 1)) } : {}),
+      ...(goals ? { datapacks: { [GUIDE_PACK]: guidePack(m, guideInfo) } } : {}),
+      ...(assembled.entityRegions.length > 0 ? { entities: Object.fromEntries(assembled.entityRegions.map((r) => [r.name, r.data])) } : {}),
+    };
+    // Chunks are already compressed, but region files pad each one to 4 KiB;
+    // a fast deflate pass squeezes that padding back out of the download.
+    zip = zipSync({ [folderName]: world }, { level: 1 });
+  }
 
   const probes: GenerateResult['probes'] = [];
   for (const [fx, fz] of [
@@ -315,7 +325,7 @@ export function generateWorld(opts: GenerateOptions, inputs: GenerateInputs, pro
 
   return {
     zip,
-    fileName: `${folderName.replace(/ /g, '_')}.zip`,
+    fileName: `${folderName.replace(/ /g, '_')}.${bedrock ? 'mcworld' : 'zip'}`,
     folderName,
     preview,
     stats: {

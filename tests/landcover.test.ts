@@ -1,3 +1,4 @@
+import { assemble } from '../src/gen/assemble';
 import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import handler from '../api/landcover';
@@ -230,6 +231,18 @@ describe('tree heights', () => {
     const greens = [];
     for (let x = 0; x < p.width; x++) if (p.rgba[(60 * p.width + x) * 4 + 1] > p.rgba[(60 * p.width + x) * 4] + 20) greens.push(x);
     expect(greens.length).toBeGreaterThan(8);
+  });
+
+  it('keeps its count of the ground right below sea level under a tree of half a metre more', () => {
+    // A height with a fraction once set the search for the surface off by half a block, which rounds the wrong way below zero.
+    const m = new WorldModel(32, 32, 1);
+    m.ground.fill(-20);
+    m.surf.fill(S.GRASS);
+    m.addTree({ x: 8, z: 8, y: -20, kind: TREE.OAK, seed: 1, height: 12.5 }, 6);
+    const built = assemble(m, () => {});
+    expect(built.topY[2 * 32 + 2]).toBe(-20);
+    expect(built.topY[8 * 32 + 8]).toBeGreaterThan(-12);
+    expect(built.topY[20 * 32 + 20]).toBe(-20);
   });
 
   it('draws tall trees with their crowns above head height', () => {

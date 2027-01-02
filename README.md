@@ -2,7 +2,8 @@
 
 # World Cloner
 
-Draw an area on a map and download it as a Minecraft: Java Edition world, with
+Draw an area on a map and download it as a Minecraft world (Java Edition, or
+Bedrock Edition for phones, tablets and Windows), with
 real terrain, buildings, roads, water and trees. Everything is generated in the
 browser; the only server-side code is a relay for one data source that browsers
 may not read directly.
@@ -12,7 +13,9 @@ may not read directly.
 ![Hallstatt, Austria, as a generated world: block houses with gabled roofs on a lake shore under a forested mountain](marketing/media/hallstatt-3d.jpg)
 
 - **What is in and what is not:** [docs/feature-spec.md](docs/feature-spec.md)
-- **Opens in:** Minecraft: Java Edition 1.21.1 and newer (the game upgrades the world on first open)
+- **Opens in:** Minecraft: Java Edition 1.21.1 and newer (the game upgrades the world on first open),
+  or Minecraft: Bedrock Edition 1.26.70 and newer as a `.mcworld` (without the things only Java
+  Edition can show: text, cars, maps, villagers, goals)
 
 ## How it works
 
@@ -44,7 +47,10 @@ may not read directly.
    Where the player starts it stands a guide: a board of maps drawn from the
    finished world, a book, and goals for the places the map names (`src/gen/guide.ts`).
 3. The columns are written as Anvil chunks and region files, with a `level.dat`
-   whose overworld generates nothing outside the area, and zipped.
+   whose overworld generates nothing outside the area, and zipped. For Bedrock
+   Edition they are written as subchunks into a LevelDB instead
+   (`src/gen/bedrock.ts`, `src/gen/leveldb.ts`), each block under its Bedrock
+   name from a table generated from [GeyserMC's mappings](https://github.com/GeyserMC/mappings) (MIT).
 
 | Path                                                                 | What it holds                                                |
 | -------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -99,7 +105,19 @@ Mojang, a matching Java, and your acceptance of the
 python3 scripts/verify-server.py --accept-eula server.jar /path/to/java out
 ```
 
-Worlds from this code were checked this way on 1.21.1 and 26.4.1.
+Worlds from this code were checked this way on 1.21.1, 1.21.5, 1.21.11, 26.1.2,
+26.2 and 26.4.1.
+
+For Bedrock Edition, `scripts/verify-bedrock.py` does the same with the official
+Bedrock Dedicated Server, run in Docker (it is a Linux x86-64 program):
+
+```sh
+EDITION=bedrock npm run generate -- "13.6446,47.5578,13.6548,47.5646" 1 out Hallstatt
+python3 scripts/verify-bedrock.py --accept-eula /path/to/bedrock-server out
+```
+
+Checked on Bedrock 1.26.71. `scripts/bedrock-blocks.ts` makes the table of
+Bedrock names again when blocks are added or the game renames some.
 
 ### Pictures and video
 

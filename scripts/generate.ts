@@ -177,8 +177,10 @@ console.log(`elevation: ${elevation.fine ? 'laser surveys (Mapterhorn)' : 'world
 lap(`fetched data (${osm ? `${osm.length} OSM elements` : tiles ? `${tiles.length} map tiles` : 'no map data'}${overture ? `, ${overture.length} Overture tiles` : ''})`);
 
 const gameMode = process.env.GAME_MODE === 'survival' ? 'survival' : 'creative';
+// EDITION=bedrock writes a .mcworld for Bedrock Edition instead of a Java world.
+const edition = process.env.EDITION === 'bedrock' ? 'bedrock' : 'java';
 const result = generateWorld(
-  { bbox, scale, name, gameMode, ring },
+  { bbox, scale, name, gameMode, ring, edition },
   { elevation: elevation.heights, fineElevation: elevation.fine, osm, tiles, overture, landcover, canopy, roofs, heights, photos, registerTrees, places },
 );
 lap('generated');
@@ -187,10 +189,12 @@ console.log(result.stats, `zip ${(result.zip.length / 1e6).toFixed(1)} MB`);
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, result.fileName), result.zip);
 rmSync(join(outDir, result.folderName), { recursive: true, force: true });
+// A Bedrock world's files lie at the top of its archive; unpacked, they get the folder a Java world brings along.
+const under = edition === 'bedrock' ? join(outDir, result.folderName) : outDir;
 for (const [path, data] of Object.entries(unzipSync(result.zip))) {
   if (path.endsWith('/')) continue;
-  mkdirSync(dirname(join(outDir, path)), { recursive: true });
-  writeFileSync(join(outDir, path), data);
+  mkdirSync(dirname(join(under, path)), { recursive: true });
+  writeFileSync(join(under, path), data);
 }
 const p = result.preview;
 writeFileSync(join(outDir, 'preview.png'), encode({ width: p.width, height: p.height, data: new Uint8Array(p.rgba.buffer), channels: 4, depth: 8 }));

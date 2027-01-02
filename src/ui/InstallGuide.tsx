@@ -119,3 +119,40 @@ export function InstallGuide({ folderName, fileName, minVersion }: { folderName:
     </section>
   );
 }
+
+/** How a .mcworld file gets into Minecraft: Bedrock Edition. Opening it is all there is to it, where files can be opened. */
+export function BedrockGuide({ fileName, worldName }: { fileName: string; worldName: string }) {
+  return (
+    <section className="install" aria-labelledby="install-title">
+      <h2 id="install-title">Install it in Minecraft</h2>
+      <ol className="install-steps">
+        <li>
+          <h3>Open the download</h3>
+          <p>
+            <strong>Windows:</strong> double-click <code>{fileName}</code> in Downloads.
+          </p>
+          <p>
+            <strong>Android:</strong> tap the finished download and choose Minecraft.
+          </p>
+          <p>
+            <strong>iPhone and iPad:</strong> find <code>{fileName}</code> in the Files app, tap it, and choose Minecraft from the share sheet if it does not open by itself.
+          </p>
+        </li>
+        <li>
+          <h3>Wait for the import</h3>
+          <p>Minecraft starts and says “World import started”, then “World import finished successfully”.</p>
+        </li>
+        <li>
+          <h3>Play</h3>
+          <p>
+            Choose Play. <strong className="folder">{worldName}</strong> is in your list of worlds.
+          </p>
+        </li>
+      </ol>
+      <p className="aside">
+        Xbox, PlayStation and Switch cannot open world files. A world imported on a phone or a computer can be put on a Realm and played from a console there. Beyond the edge of
+        your area the world is empty.
+      </p>
+    </section>
+  );
+}

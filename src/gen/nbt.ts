@@ -25,7 +25,11 @@ export class NbtWriter {
   private view: DataView;
   private pos = 0;
 
-  constructor(initialSize = 1 << 16) {
+  /** `littleEndian` is how Bedrock Edition writes its numbers; Java Edition writes them the other way round. */
+  constructor(
+    initialSize = 1 << 16,
+    private readonly le = false,
+  ) {
     this.buf = new Uint8Array(initialSize);
     this.view = new DataView(this.buf.buffer);
   }
@@ -53,7 +57,7 @@ export class NbtWriter {
   private rawString(s: string) {
     const bytes = encoder.encode(s);
     this.ensure(2 + bytes.length);
-    this.view.setUint16(this.pos, bytes.length);
+    this.view.setUint16(this.pos, bytes.length, this.le);
     this.pos += 2;
     this.buf.set(bytes, this.pos);
     this.pos += bytes.length;
@@ -77,14 +81,14 @@ export class NbtWriter {
   short(name: string | null, v: number) {
     this.header(TAG.Short, name);
     this.ensure(2);
-    this.view.setInt16(this.pos, v);
+    this.view.setInt16(this.pos, v, this.le);
     this.pos += 2;
   }
 
   int(name: string | null, v: number) {
     this.header(TAG.Int, name);
     this.ensure(4);
-    this.view.setInt32(this.pos, v);
+    this.view.setInt32(this.pos, v, this.le);
     this.pos += 4;
   }
 
@@ -92,21 +96,21 @@ export class NbtWriter {
   long(name: string | null, v: number) {
     this.header(TAG.Long, name);
     this.ensure(8);
-    this.view.setBigInt64(this.pos, BigInt(Math.trunc(v)));
+    this.view.setBigInt64(this.pos, BigInt(Math.trunc(v)), this.le);
     this.pos += 8;
   }
 
   float(name: string | null, v: number) {
     this.header(TAG.Float, name);
     this.ensure(4);
-    this.view.setFloat32(this.pos, v);
+    this.view.setFloat32(this.pos, v, this.le);
     this.pos += 4;
   }
 
   double(name: string | null, v: number) {
     this.header(TAG.Double, name);
     this.ensure(8);
-    this.view.setFloat64(this.pos, v);
+    this.view.setFloat64(this.pos, v, this.le);
     this.pos += 8;
   }
 
@@ -118,7 +122,7 @@ export class NbtWriter {
   byteArray(name: string | null, values: Uint8Array) {
     this.header(TAG.ByteArray, name);
     this.ensure(4 + values.length);
-    this.view.setInt32(this.pos, values.length);
+    this.view.setInt32(this.pos, values.length, this.le);
     this.pos += 4;
     this.buf.set(values, this.pos);
     this.pos += values.length;
@@ -127,10 +131,10 @@ export class NbtWriter {
   intArray(name: string | null, values: ArrayLike<number>) {
     this.header(TAG.IntArray, name);
     this.ensure(4 + values.length * 4);
-    this.view.setInt32(this.pos, values.length);
+    this.view.setInt32(this.pos, values.length, this.le);
     this.pos += 4;
     for (let i = 0; i < values.length; i++) {
-      this.view.setInt32(this.pos, values[i]);
+      this.view.setInt32(this.pos, values[i], this.le);
       this.pos += 4;
     }
   }
@@ -142,11 +146,11 @@ export class NbtWriter {
   longArrayHalves(name: string | null, halves: Uint32Array, longCount: number) {
     this.header(TAG.LongArray, name);
     this.ensure(4 + longCount * 8);
-    this.view.setInt32(this.pos, longCount);
+    this.view.setInt32(this.pos, longCount, this.le);
     this.pos += 4;
     for (let i = 0; i < longCount; i++) {
-      this.view.setUint32(this.pos, halves[i * 2 + 1]);
-      this.view.setUint32(this.pos + 4, halves[i * 2]);
+      this.view.setUint32(this.pos, halves[i * 2 + 1], this.le);
+      this.view.setUint32(this.pos + 4, halves[i * 2], this.le);
       this.pos += 8;
     }
   }
@@ -165,7 +169,7 @@ export class NbtWriter {
     this.header(TAG.List, name);
     this.ensure(5);
     this.buf[this.pos++] = length === 0 ? TAG.End : type;
-    this.view.setInt32(this.pos, length);
+    this.view.setInt32(this.pos, length, this.le);
     this.pos += 4;
   }
 }
@@ -184,6 +188,7 @@ export class Num {
 export const byte = (v: number | boolean) => new Num(TAG.Byte, v === true ? 1 : v === false ? 0 : v);
 export const short = (v: number) => new Num(TAG.Short, v);
 export const int = (v: number) => new Num(TAG.Int, v);
+export const long = (v: number) => new Num(TAG.Long, v);
 export const float = (v: number) => new Num(TAG.Float, v);
 export const double = (v: number) => new Num(TAG.Double, v);
 export class Ints {
@@ -206,6 +211,7 @@ export function writeNbt(w: NbtWriter, name: string | null, value: Nbt) {
     if (value.tag === TAG.Byte) w.byte(name, value.value);
     else if (value.tag === TAG.Short) w.short(name, value.value);
     else if (value.tag === TAG.Int) w.int(name, value.value);
+    else if (value.tag === TAG.Long) w.long(name, value.value);
     else if (value.tag === TAG.Float) w.float(name, value.value);
     else w.double(name, value.value);
   } else if (value instanceof Ints) w.intArray(name, value.values);
@@ -229,12 +235,16 @@ export type NbtValue = number | bigint | string | Uint8Array | Int32Array | BigI
 
 const decoder = new TextDecoder();
 
-export function readNbt(data: Uint8Array): { name: string; value: { [key: string]: NbtValue } } {
+/**
+ * Read one compound. `le` for Bedrock's byte order, `from` to start within
+ * the data; `end` is where it stopped, for reading the next one after it.
+ */
+export function readNbt(data: Uint8Array, le = false, from = 0): { name: string; value: { [key: string]: NbtValue }; end: number } {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  let pos = 0;
+  let pos = from;
 
   const readString = () => {
-    const len = view.getUint16(pos);
+    const len = view.getUint16(pos, le);
     pos += 2;
     const s = decoder.decode(data.subarray(pos, pos + len));
     pos += len;
@@ -249,32 +259,32 @@ export function readNbt(data: Uint8Array): { name: string; value: { [key: string
         return v;
       }
       case TAG.Short: {
-        const v = view.getInt16(pos);
+        const v = view.getInt16(pos, le);
         pos += 2;
         return v;
       }
       case TAG.Int: {
-        const v = view.getInt32(pos);
+        const v = view.getInt32(pos, le);
         pos += 4;
         return v;
       }
       case TAG.Long: {
-        const v = view.getBigInt64(pos);
+        const v = view.getBigInt64(pos, le);
         pos += 8;
         return v;
       }
       case TAG.Float: {
-        const v = view.getFloat32(pos);
+        const v = view.getFloat32(pos, le);
         pos += 4;
         return v;
       }
       case TAG.Double: {
-        const v = view.getFloat64(pos);
+        const v = view.getFloat64(pos, le);
         pos += 8;
         return v;
       }
       case TAG.ByteArray: {
-        const len = view.getInt32(pos);
+        const len = view.getInt32(pos, le);
         pos += 4;
         const v = data.slice(pos, pos + len);
         pos += len;
@@ -284,7 +294,7 @@ export function readNbt(data: Uint8Array): { name: string; value: { [key: string
         return readString();
       case TAG.List: {
         const itemType = view.getUint8(pos);
-        const len = view.getInt32(pos + 1);
+        const len = view.getInt32(pos + 1, le);
         pos += 5;
         const out: NbtValue[] = [];
         for (let i = 0; i < len; i++) out.push(readPayload(itemType));
@@ -302,18 +312,18 @@ export function readNbt(data: Uint8Array): { name: string; value: { [key: string
         return out;
       }
       case TAG.IntArray: {
-        const len = view.getInt32(pos);
+        const len = view.getInt32(pos, le);
         pos += 4;
         const v = new Int32Array(len);
-        for (let i = 0; i < len; i++) v[i] = view.getInt32(pos + i * 4);
+        for (let i = 0; i < len; i++) v[i] = view.getInt32(pos + i * 4, le);
         pos += len * 4;
         return v;
       }
       case TAG.LongArray: {
-        const len = view.getInt32(pos);
+        const len = view.getInt32(pos, le);
         pos += 4;
         const v = new BigInt64Array(len);
-        for (let i = 0; i < len; i++) v[i] = view.getBigInt64(pos + i * 8);
+        for (let i = 0; i < len; i++) v[i] = view.getBigInt64(pos + i * 8, le);
         pos += len * 8;
         return v;
       }
@@ -327,5 +337,5 @@ export function readNbt(data: Uint8Array): { name: string; value: { [key: string
   if (rootType !== TAG.Compound) throw new Error('NBT root must be a compound');
   const name = readString();
   const value = readPayload(TAG.Compound) as { [key: string]: NbtValue };
-  return { name, value };
+  return { name, value, end: pos };
 }

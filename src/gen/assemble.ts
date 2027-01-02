@@ -1,5 +1,6 @@
 // Turns the column model into chunks and region files.
 import { zlibSync } from 'fflate';
+import type { BedrockWriter } from './bedrock';
 import { BIOMES } from './biome';
 import * as B from './blocks';
 import { writeBuildingColumn } from './buildings';
@@ -20,7 +21,11 @@ export interface Assembled {
   chunkCount: number;
 }
 
-export function assemble(m: WorldModel, onProgress: (done: number, total: number) => void): Assembled {
+/**
+ * Build every chunk and hand it on: to region files as Java Edition keeps
+ * them, or, where a Bedrock writer is given, to that.
+ */
+export function assemble(m: WorldModel, onProgress: (done: number, total: number) => void, bedrock?: BedrockWriter): Assembled {
   const { w, h, ground, surf, variant, waterTop, decor, bld } = m;
   const blocks = new Uint16Array(CHUNK_VOLUME);
   const nbt = new NbtWriter(1 << 18);
@@ -33,6 +38,7 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
   const worldCz0 = m.originZ >> 4;
   const small = m.scale > 1;
   const biomeCells = new Uint8Array(16);
+  const heights = new Int16Array(256);
   let done = 0;
 
   for (let cz = 0; cz < m.chunksZ; cz++) {
@@ -85,7 +91,8 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
             const lx = x - x0;
             const lz = z - z0;
             if (lx < 0 || lz < 0 || lx > 15 || lz > 15 || x >= w || z >= h || y > B.MAX_Y) return;
-            const yb = y - B.MIN_Y;
+            // A tree of twelve and a half metres has blocks at whole heights all the same.
+            const yb = Math.floor(y) - B.MIN_Y;
             const at = (yb << 8) | (lz << 4) | lx;
             // Leaves only grow into free space; trunks replace leaves.
             const current = blocks[at];
@@ -105,6 +112,7 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
       }
 
       // Read the surface back for the preview and for choosing a spawn point.
+      heights.fill(B.MIN_Y - 1);
       for (let lz = 0; lz < 16; lz++) {
         const z = z0 + lz;
         if (z >= h) break;
@@ -115,6 +123,7 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
           let yb = highest;
           while (yb > 0 && blocks[(yb << 8) | col] === B.AIR) yb--;
           topY[z * w + x] = yb + B.MIN_Y;
+          heights[col] = yb + B.MIN_Y;
           topId[z * w + x] = blocks[(yb << 8) | col];
         }
       }
@@ -128,6 +137,12 @@ export function assemble(m: WorldModel, onProgress: (done: number, total: number
           const z = Math.min(h - 1, z0 + bz * 4 + 2);
           biomeCells[bz * 4 + bx] = m.biome[z * w + x];
         }
+      }
+      if (bedrock) {
+        bedrock.chunk(wcx, wcz, blocks, heights, biomeCells, m.blockEntities.get(key));
+        done++;
+        if ((done & 31) === 0 || done === total) onProgress(done, total);
+        continue;
       }
       const compressed = zlibSync(writeChunkNbt(nbt, wcx, wcz, blocks, { names: BIOMES, cells: biomeCells }, m.blockEntities.get(key)), { level: 4 });
       const living = m.entities.get(key);

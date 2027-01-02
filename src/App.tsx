@@ -3,7 +3,8 @@ import { VERSION_NAME } from './gen/chunk';
 import type { GenerateResult } from './gen/generate';
 import { type Bbox, bboxAround, bboxSizeMeters, finestScaleFor, fitsScale, formatDistance, gridSize, MAX_BLOCKS, type Scale, SCALES } from './lib/geo';
 import { useBuilder } from './lib/useBuilder';
-import { InstallGuide, isHandheld } from './ui/InstallGuide';
+import { BEDROCK_VERSION_NAME } from './gen/bedrockKey';
+import { BedrockGuide, InstallGuide, isHandheld } from './ui/InstallGuide';
 import { type MapFocus, MapView } from './ui/MapView';
 import { nameOfPlace, type Place, PlaceSearch } from './ui/PlaceSearch';
 
@@ -78,6 +79,8 @@ export default function App() {
   const installRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [handheld] = useState(isHandheld);
+  // Phones and tablets run Bedrock Edition only.
+  const [edition, setEdition] = useState<'java' | 'bedrock'>(() => (isHandheld() ? 'bedrock' : 'java'));
 
   const finest = roi ? finestScaleFor(roi) : null;
   // The chosen detail, or the finest one the area allows if it is too big for that.
@@ -114,7 +117,10 @@ export default function App() {
   }, [drawing]);
 
   const overlay = useMemo(() => (done ? { url: previewUrl(done.result.preview), bbox: done.result.stats.area } : null), [done]);
-  const zipUrl = useMemo(() => (done ? URL.createObjectURL(new Blob([done.result.zip as BlobPart], { type: 'application/zip' })) : null), [done]);
+  const zipUrl = useMemo(
+    () => (done ? URL.createObjectURL(new Blob([done.result.zip as BlobPart], { type: done.opts.edition === 'bedrock' ? 'application/octet-stream' : 'application/zip' })) : null),
+    [done],
+  );
   useEffect(() => {
     if (!zipUrl) return;
     return () => URL.revokeObjectURL(zipUrl);
@@ -146,7 +152,7 @@ export default function App() {
     if (!roi || !scale) return;
     setDownloaded(false);
     setDrawing(false);
-    build({ bbox: roi, scale, name: name.trim() || 'Real World', gameMode }, mapillaryToken.trim());
+    build({ bbox: roi, scale, name: name.trim() || 'Real World', gameMode, edition }, mapillaryToken.trim());
   };
 
   const download = () => {
@@ -238,7 +244,13 @@ export default function App() {
                   This area is taller than a Minecraft world. Heights are squeezed to {done.result.stats.verticalMetersPerBlock.toFixed(1)} m per block so the peaks fit.
                 </p>
               )}
-              {handheld && (
+              {done.opts.edition === 'bedrock' && (
+                <p className="note">
+                  A Bedrock world has the land, the streets, the buildings and their insides. What only Java Edition can show is left out: names and numbers to read, cars, the maps
+                  on the board, villagers and the goals.
+                </p>
+              )}
+              {handheld && done.opts.edition !== 'bedrock' && (
                 <p className="notice">
                   This world is for Minecraft: Java Edition, which runs on computers. It will not open in Minecraft on a phone or tablet. Download it here and send the file to your
                   computer, or open this page there.
@@ -253,10 +265,17 @@ export default function App() {
                   <p className="saved" role="status">
                     Saved as <code>{done.result.fileName}</code> in your Downloads folder.
                   </p>
-                  <InstallGuide folderName={done.result.folderName} fileName={done.result.fileName} minVersion={VERSION_NAME} />
+                  {done.opts.edition === 'bedrock' ? (
+                    <BedrockGuide fileName={done.result.fileName} worldName={done.opts.name} />
+                  ) : (
+                    <InstallGuide folderName={done.result.folderName} fileName={done.result.fileName} minVersion={VERSION_NAME} />
+                  )}
                 </div>
               ) : (
-                <p className="aside">For Minecraft: Java Edition {VERSION_NAME} or newer. Install steps appear once you have downloaded it.</p>
+                <p className="aside">
+                  {done.opts.edition === 'bedrock' ? `For Minecraft: Bedrock Edition ${BEDROCK_VERSION_NAME} or newer.` : `For Minecraft: Java Edition ${VERSION_NAME} or newer.`}{' '}
+                  Install steps appear once you have downloaded it.
+                </p>
               )}
               <button type="button" className="btn btn-quiet" onClick={again}>
                 Make another world
@@ -336,6 +355,23 @@ export default function App() {
                       Survival
                     </label>
                   </fieldset>
+
+                  <fieldset className="field mode">
+                    <legend>Minecraft</legend>
+                    <label className={edition === 'java' ? 'is-on' : undefined}>
+                      <input type="radio" name="edition" checked={edition === 'java'} onChange={() => setEdition('java')} />
+                      Java Edition
+                    </label>
+                    <label className={edition === 'bedrock' ? 'is-on' : undefined}>
+                      <input type="radio" name="edition" checked={edition === 'bedrock'} onChange={() => setEdition('bedrock')} />
+                      Bedrock Edition
+                    </label>
+                  </fieldset>
+                  <p className="aside">
+                    {edition === 'java'
+                      ? 'Java Edition runs on Windows, macOS and Linux, and shows everything a world has.'
+                      : 'Bedrock Edition runs on phones, tablets, consoles and Windows. Its worlds have no names to read, cars, maps or goals.'}
+                  </p>
 
                   <details className="field extra">
                     <summary>More street furniture, with a Mapillary token</summary>

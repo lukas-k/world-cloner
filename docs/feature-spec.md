@@ -51,25 +51,23 @@ does not work without it.
 | Laser-survey elevation where it exists (Mapterhorn)          | 4     | 2    | 1 to 2 m instead of 10 to 30 m: road cuttings, banks and dikes are in the data. Much of Europe and North America has it.                             |
 | Terrain-only fallback when every map server fails            | 3     | 1    | Last resort; a clear notice beats an error.                                                                                                          |
 | Opens in Minecraft 1.21.1 and everything newer               | 5     | 2    | One format, upgraded by the game itself. Checked against real servers.                                                                               |
+| Bedrock Edition worlds (.mcworld)                            | 4     | 4    | Phones, tablets and Minecraft for Windows are where most players are. The same blocks under Bedrock's names, checked in the official Bedrock server. |
 
 ## Out, and why
 
-| Feature                                              | Value | Cost | Why not                                                                          |
-| ---------------------------------------------------- | ----- | ---- | -------------------------------------------------------------------------------- |
-| Bedrock Edition worlds                               | 3     | 5    | A different storage format and a second pipeline to keep correct.                |
-| Freehand or polygon areas                            | 2     | 3    | The world is rectangular; the leftover corners would be empty.                   |
-| Accounts, saved worlds, share links                  | 1     | 4    | Needs a backend and storage. A world rebuilds in seconds.                        |
-| Server-side generation                               | 1     | 4    | Hosting limits and cost for no gain: the browser does it in seconds.             |
-| Furnished interiors, doors, floors inside buildings  | 2     | 4    | No data to base them on; shells are enough to recognise a place.                 |
-| Exact roof shapes, facade colours, 3D building parts | 2     | 4    | Sparse tagging; large effort for a few landmark buildings.                       |
-| Caves, ores, generated terrain around the area       | 2     | 3    | The point is the real place. Outside the area the world is empty.                |
-| Biomes and weather matched to climate                | 2     | 3    | Mostly invisible; one temperate biome keeps grass and water colours predictable. |
-| 3D preview in the browser                            | 3     | 4    | The game is the 3D preview. The top-down picture answers "did it work".          |
-| Satellite imagery colours                            | 2     | 4    | Licensing, and photo colours make poor block choices.                            |
-| Areas above 20 km                                    | 2     | 3    | World size and download grow fast; at 10 m per block detail is already gone.     |
-| Street names, signs, map markers                     | 2     | 3    | Needs block entities and placement rules; little gain while walking.             |
-| Search suggestions while typing                      | 2     | 2    | The free search service forbids it. Type, press Enter, pick.                     |
-| Own proxy or mirror for the detailed map data        | 3     | 4    | A server to run and pay for. The tile fallback covers the gap.                   |
+| Feature                                        | Value | Cost | Why not                                                                          |
+| ---------------------------------------------- | ----- | ---- | -------------------------------------------------------------------------------- |
+| Freehand or polygon areas                      | 2     | 3    | The world is rectangular; the leftover corners would be empty.                   |
+| Accounts, saved worlds, share links            | 1     | 4    | Needs a backend and storage. A world rebuilds in seconds.                        |
+| Server-side generation                         | 1     | 4    | Hosting limits and cost for no gain: the browser does it in seconds.             |
+| Caves, ores, generated terrain around the area | 2     | 3    | The point is the real place. Outside the area the world is empty.                |
+| Biomes and weather matched to climate          | 2     | 3    | Mostly invisible; one temperate biome keeps grass and water colours predictable. |
+| 3D preview in the browser                      | 3     | 4    | The game is the 3D preview. The top-down picture answers "did it work".          |
+| Satellite imagery colours                      | 2     | 4    | Licensing, and photo colours make poor block choices.                            |
+| Areas above 20 km                              | 2     | 3    | World size and download grow fast; at 10 m per block detail is already gone.     |
+| Street names, signs, map markers               | 2     | 3    | Needs block entities and placement rules; little gain while walking.             |
+| Search suggestions while typing                | 2     | 2    | The free search service forbids it. Type, press Enter, pick.                     |
+| Own proxy or mirror for the detailed map data  | 3     | 4    | A server to run and pay for. The tile fallback covers the gap.                   |
 
 ## Limits worth knowing
 
@@ -140,6 +138,12 @@ does not work without it.
   its data to token holders only. The token is kept in the visitor's browser and sent to
   Mapillary alone. This path follows Mapillary's documentation and is tested against
   made-up tiles; it has not been run against the live service, for want of a token.
+- A Bedrock Edition world has the land, the streets, the buildings and their insides,
+  chests (empty), beds, and the guide's book on its lectern. It has not what Java
+  Edition shows with entities: names and numbers to read, cars, overhead wires, the
+  maps on the board (which stands empty), villagers and animals, and the goals. It
+  needs Bedrock 1.26.70 or newer, whose names for blocks it uses. Consoles cannot
+  import world files at all; that is the consoles' rule, not this project's.
 - Roofs follow the mapped shape (gabled, hipped, pyramidal, dome, lean-to and more)
   and height. Where no shape is mapped, houses get a gabled roof with the ridge along
   their length. Walls at an angle to the grid are stepped; that is what blocks do.
