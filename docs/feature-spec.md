@@ -99,10 +99,15 @@ does not work without it.
   Street lamps stand where mapped; where none are mapped in the whole area, one every
   26 m on the pavements. Bridge piers stand at even distances, not where the real ones
   are, and a bridge's structure is built only if it is mapped.
-- Trees outside mapped woods stand where satellite images of 2021 show tree cover, to
-  10 m: the right gardens have trees, not the exact spot of each trunk. Mapped single
-  trees are exact. A copy of the site served as plain files has no relay for this data
-  and builds without it.
+- Trees stand where a map of tree heights measured from above has its peaks, and are
+  as tall as it says (to a metre or two; it can take a tall hedge for a row of trees).
+  Their kind follows the region and the mapped leaf type; the species of one tree is
+  known only where it is mapped. Without that data, trees are spread over ground that
+  satellite land cover shows under trees. A copy of the site served as plain files has
+  no relay for either and builds without them.
+- Each column has a biome chosen from latitude, height and ground: it sets the green of
+  grass and leaves, rain or snow, sounds and wild animals. It is the climate in broad
+  strokes, not the weather of the place.
 - Map data is OpenStreetMap: a place is as detailed as its mappers made it. Where few
   buildings are mapped, Overture Maps adds footprints traced from aerial imagery;
   those have a shape and sometimes a height, nothing more.
